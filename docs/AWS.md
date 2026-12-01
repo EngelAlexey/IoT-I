@@ -22,17 +22,22 @@ La sincronización se activa al configurar `SMARTPILL_S3_BUCKET`. Cada vez que s
    }
    ```
 
-3. Con Python 3.10 o posterior, instala Boto3 en el entorno de SmartPill. Si usas las dependencias del sistema de Raspberry Pi OS, crea el entorno virtual con `--system-site-packages` para conservar el acceso a ellas. Configura un perfil de AWS para el usuario de la Raspberry Pi con los permisos del paso anterior. [Entornos virtuales de Raspberry Pi OS](https://www.raspberrypi.com/documentation/computers/os.html#create-a-virtual-environment) · [Credenciales en Boto3](https://docs.aws.amazon.com/boto3/latest/guide/credentials.html)
+3. Prepara el entorno de SmartPill y, con AWS CLI instalado, configura un perfil de AWS para el mismo usuario de Linux que ejecuta SmartPill. Usa la identidad con los permisos del paso anterior y la región del bucket. [Instalación de SmartPill](../README.md#ejecutar-en-la-raspberry-pi) · [Instalar AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) · [Configurar un perfil de AWS](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-files.html)
 
    ```bash
-   python3 -m venv --system-site-packages "$HOME/.smartpill-venv"
-   source "$HOME/.smartpill-venv/bin/activate"
-   python3 -m pip install --upgrade boto3
-   export AWS_PROFILE=smartpill
-   export AWS_DEFAULT_REGION=us-east-1  # Sustituir por la región del bucket.
-   export SMARTPILL_S3_BUCKET=NOMBRE_DEL_BUCKET
-   python3 -u contador_pastillas.py
+   aws configure --profile smartpill
+   aws sts get-caller-identity --profile smartpill
    ```
+
+4. Desde la raíz del proyecto, copia `.env.example` a `.env` al configurar SmartPill por primera vez. Edita `.env` con tus valores. Usa el nombre real del bucket y su región. Las credenciales se leen del perfil de AWS.
+
+   ```dotenv
+   AWS_PROFILE=smartpill
+   AWS_DEFAULT_REGION=us-east-1
+   SMARTPILL_S3_BUCKET=NOMBRE_DEL_BUCKET
+   ```
+
+5. Con el entorno virtual activo, ejecuta `python -u -m smartpill`.
 
 ## Comprobar un envío
 

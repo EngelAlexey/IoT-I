@@ -1,0 +1,43 @@
+
+<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SmartPill Counter</title>
+<style>
+ body{font-family:Arial,sans-serif;background:#1e1e2e;color:#cdd6f4;text-align:center;margin:0;padding:20px}
+ h1{color:#89b4fa} img{border:3px solid #89b4fa;border-radius:10px;max-width:100%;min-height:240px;background:#181825}
+ .datos{display:flex;gap:20px;justify-content:center;margin:15px 0;font-size:1.4em}
+ .datos div{background:#313244;padding:10px 20px;border-radius:8px}
+ #msg{font-size:1.6em;font-weight:bold} button,input{font-size:1em;padding:6px 12px;margin:4px}
+ table{margin:20px auto;border-collapse:collapse} td,th{border:1px solid #45475a;padding:4px 10px}
+</style></head><body>
+<h1>SmartPill Counter</h1>
+<img id="stream" src="/video_feed" alt="Camara"
+ onerror="setTimeout(()=>{ this.src='/video_feed?t='+Date.now(); }, 800);">
+<div class="datos">
+ <div>Objetivo: <b id="obj">-</b></div><div>Detectadas: <b id="det">-</b></div>
+ <div>Diferencia: <b id="dif">-</b></div></div>
+<div id="msg">-</div>
+<p><input id="nuevo" type="number" min="1" placeholder="Cantidad objetivo">
+<button onclick="fijar()">Fijar objetivo</button>
+<button onclick="post('/capturar')">Capturar</button>
+<button onclick="post('/vivo')">En vivo</button>
+<button onclick="post('/guardar')">Guardar registro</button></p>
+<table id="tabla"><tr><th>Fecha</th><th>Objetivo</th><th>Detectadas</th><th>Dif.</th><th>Estado</th></tr></table>
+<script>
+const colores={INCOMPLETO:'#f38ba8',EXCEDIDO:'#fab387',COINCIDENTE:'#a6e3a1'};
+async function actualizar(){
+ const r=await (await fetch('/estado')).json();
+ obj.textContent=r.objetivo; det.textContent=r.detectadas;
+ dif.textContent=(r.diferencia>0?'+':'')+r.diferencia;
+ msg.textContent=r.mensaje; msg.style.color=colores[r.estado];
+}
+async function registros(){
+ const r=await (await fetch('/registros')).json();
+ tabla.innerHTML='<tr><th>Fecha</th><th>Objetivo</th><th>Detectadas</th><th>Dif.</th><th>Estado</th></tr>'+
+  r.map(x=>'<tr>'+x.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('');
+}
+async function post(url,body){await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},
+ body:JSON.stringify(body||{})}); actualizar(); registros();}
+function fijar(){const v=parseInt(nuevo.value); if(v>0) post('/objetivo',{objetivo:v});}
+setInterval(actualizar,500); actualizar(); registros();
+</script></body></html>

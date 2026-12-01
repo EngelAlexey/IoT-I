@@ -1,0 +1,21 @@
+# Configuración local
+.env
+.env.*
+!.env.example
+.aws/
+
+# Entornos virtuales y archivos generados por Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Datos locales de SmartPill y archivos auxiliares de SQLite
+/data/
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
