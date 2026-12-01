@@ -1,4 +1,5 @@
 import time
+from contextlib import ExitStack
 
 import cv2
 
@@ -98,26 +99,29 @@ class VibradorBandeja:
                     s.detach()
 
     def vibrar(self):
-        """Sacude la bandeja con ambos servos antes de capturar el conteo."""
+        """Sacude la bandeja con los servos disponibles."""
         if not self.servos:
             return
-        for i in range(CICLOS_VIBRACION):
-            sentido = 1 if i % 2 == 0 else -1
-            for idx, s in enumerate(self.servos):
-                fase = sentido if idx == 0 else -sentido
-                s.angle = fase * AMPLITUD_VIBRACION
-            time.sleep(0.06)
 
-            for idx, s in enumerate(self.servos):
-                fase = -sentido if idx == 0 else sentido
-                s.angle = fase * AMPLITUD_VIBRACION
-            time.sleep(0.06)
+        with ExitStack() as desconexion:
+            for s in self.servos:
+                desconexion.callback(s.detach)
 
-        for s in self.servos:
-            s.angle = 0
-        time.sleep(0.15)
-        for s in self.servos:
-            s.detach()
+            for i in range(CICLOS_VIBRACION):
+                sentido = 1 if i % 2 == 0 else -1
+                for idx, s in enumerate(self.servos):
+                    fase = sentido if idx == 0 else -sentido
+                    s.angle = fase * AMPLITUD_VIBRACION
+                time.sleep(0.06)
+
+                for idx, s in enumerate(self.servos):
+                    fase = -sentido if idx == 0 else sentido
+                    s.angle = fase * AMPLITUD_VIBRACION
+                time.sleep(0.06)
+
+            for s in self.servos:
+                s.angle = 0
+            time.sleep(0.15)
         time.sleep(0.25)
 
     def cerrar(self):
@@ -127,3 +131,4 @@ class VibradorBandeja:
                 s.close()
             except Exception:
                 pass
+        self.servos.clear()

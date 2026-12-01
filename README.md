@@ -26,7 +26,9 @@ python -m pip install -r requirements.txt
 python -u -m smartpill
 ```
 
-Abre `http://IP_DE_LA_RASPBERRY:5000` desde la red local para usar **Capturar** y **Guardar registro**. El comando `python3 -u contador_pastillas.py` sigue disponible para instalaciones que ya lo usaban.
+Abre `http://IP_DE_LA_RASPBERRY:5000` desde la red local para usar la cámara, **Mover servos**, **Capturar** y **Guardar registro**. El comando `python3 -u contador_pastillas.py` sigue disponible para instalaciones que ya lo usaban.
+
+Puedes abrir `smartpill/templates/index.html` con Go Live para revisar el diseño, el tema y el campo de objetivo. Abre la aplicación en el puerto 5000 para usar la cámara, los servos y el historial.
 
 | Control del monitor | Acción |
 | --- | --- |

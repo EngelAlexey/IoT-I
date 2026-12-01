@@ -43,6 +43,7 @@ class Estado:
 estado = Estado()
 contador = Contador()
 vibrador = VibradorBandeja()
+lock_vibrador = threading.Lock()
 
 
 def guardar_conteo_actual():
@@ -116,22 +117,27 @@ def frame_sin_senal():
 
 
 def ejecutar_captura_con_vibracion(cam):
-    vibrador.vibrar()
-    estado.congelado = False
-    ultimo_frame = None
-    lecturas = []
-    for _ in range(LECTURAS_ESTABLES):
-        f = cam.leer()
-        if f is not None:
-            n, anotada, _ = contador.contar(f)
-            lecturas.append(n)
-            ultimo_frame = anotada
-    with estado.lock:
-        if lecturas:
-            estado.historial = (estado.historial + lecturas)[-LECTURAS_ESTABLES:]
-            estado.detectadas = int(np.median(lecturas))
-            estado.imagen_conteo = ultimo_frame
-        estado.congelado = True
+    with lock_vibrador:
+        with estado.lock:
+            estado.solicitar_captura = False
+        vibrador.vibrar()
+        with estado.lock:
+            estado.congelado = False
+
+        ultimo_frame = None
+        lecturas = []
+        for _ in range(LECTURAS_ESTABLES):
+            f = cam.leer()
+            if f is not None:
+                n, anotada, _ = contador.contar(f)
+                lecturas.append(n)
+                ultimo_frame = anotada
+        with estado.lock:
+            if lecturas:
+                estado.historial = (estado.historial + lecturas)[-LECTURAS_ESTABLES:]
+                estado.detectadas = int(np.median(lecturas))
+                estado.imagen_conteo = ultimo_frame
+            estado.congelado = True
     return ultimo_frame
 
 
@@ -159,8 +165,6 @@ def bucle_camara():
         while True:
             with estado.lock:
                 pedida = estado.solicitar_captura
-                if pedida:
-                    estado.solicitar_captura = False
                 congelado_actual = estado.congelado
 
             if pedida:
@@ -231,12 +235,14 @@ def bucle_camara():
             else:
                 time.sleep(0.03)
     finally:
-        vibrador.cerrar()
+        with lock_vibrador:
+            vibrador.cerrar()
         cam.cerrar()
         cv2.destroyAllWindows()
 
 
-app = Flask(__name__)
+# Rutas relativas a index.html para abrir la misma vista con Go Live.
+app = Flask(__name__, static_folder="templates/static", static_url_path="/static")
 
 
 @app.route("/")
@@ -273,10 +279,12 @@ def video_feed():
 
 @app.route("/estado")
 def api_estado():
-    est, msg, _ = estado.resultado()
-    return jsonify(objetivo=estado.objetivo, detectadas=estado.detectadas,
-                   diferencia=estado.detectadas - estado.objetivo,
-                   estado=est, mensaje=msg, congelado=estado.congelado)
+    with estado.lock:
+        est, msg, _ = estado.resultado()
+        return jsonify(objetivo=estado.objetivo, detectadas=estado.detectadas,
+                       diferencia=estado.detectadas - estado.objetivo,
+                       estado=est, mensaje=msg, congelado=estado.congelado,
+                       servos_disponibles=bool(vibrador.servos))
 
 
 @app.route("/objetivo", methods=["POST"])
@@ -291,9 +299,30 @@ def api_objetivo():
 @app.route("/capturar", methods=["POST"])
 def api_capturar():
     with estado.lock:
+        if estado.solicitar_captura or lock_vibrador.locked():
+            return jsonify(ok=False, mensaje="La bandeja está ocupada."), 409
         estado.solicitar_captura = True
     time.sleep(1.3)
     return jsonify(ok=True, detectadas=estado.detectadas)
+
+
+@app.route("/servos", methods=["POST"])
+def api_servos():
+    with estado.lock:
+        if estado.solicitar_captura or not lock_vibrador.acquire(blocking=False):
+            return jsonify(ok=False, mensaje="La bandeja está ocupada."), 409
+
+    try:
+        if not vibrador.servos:
+            return jsonify(ok=False, mensaje="No hay servos disponibles."), 503
+
+        vibrador.vibrar()
+        return jsonify(ok=True)
+    except Exception:
+        app.logger.exception("Error al mover los servos de la bandeja")
+        return jsonify(ok=False, mensaje="No se pudieron mover los servos."), 500
+    finally:
+        lock_vibrador.release()
 
 
 @app.route("/vivo", methods=["POST"])

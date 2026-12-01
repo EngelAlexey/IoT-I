@@ -1,43 +1,125 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SmartPill · Conteo de pastillas</title>
+  <link rel="stylesheet" href="static/panel.css">
+  <script src="static/panel.js" defer></script>
+</head>
+<body>
+  <header class="barra-superior">
+    <div class="contenedor cabecera">
+      <h1 class="marca"><span class="marca-pastilla" aria-hidden="true"></span>SmartPill</h1>
+      <div class="cabecera-controles">
+        <span class="conexion indicador" id="conexion" data-conexion="pendiente" role="status">Conectando…</span>
+        <button class="boton-texto" id="tema" type="button">Modo oscuro</button>
+      </div>
+    </div>
+  </header>
 
-<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SmartPill Counter</title>
-<style>
- body{font-family:Arial,sans-serif;background:#1e1e2e;color:#cdd6f4;text-align:center;margin:0;padding:20px}
- h1{color:#89b4fa} img{border:3px solid #89b4fa;border-radius:10px;max-width:100%;min-height:240px;background:#181825}
- .datos{display:flex;gap:20px;justify-content:center;margin:15px 0;font-size:1.4em}
- .datos div{background:#313244;padding:10px 20px;border-radius:8px}
- #msg{font-size:1.6em;font-weight:bold} button,input{font-size:1em;padding:6px 12px;margin:4px}
- table{margin:20px auto;border-collapse:collapse} td,th{border:1px solid #45475a;padding:4px 10px}
-</style></head><body>
-<h1>SmartPill Counter</h1>
-<img id="stream" src="/video_feed" alt="Camara"
- onerror="setTimeout(()=>{ this.src='/video_feed?t='+Date.now(); }, 800);">
-<div class="datos">
- <div>Objetivo: <b id="obj">-</b></div><div>Detectadas: <b id="det">-</b></div>
- <div>Diferencia: <b id="dif">-</b></div></div>
-<div id="msg">-</div>
-<p><input id="nuevo" type="number" min="1" placeholder="Cantidad objetivo">
-<button onclick="fijar()">Fijar objetivo</button>
-<button onclick="post('/capturar')">Capturar</button>
-<button onclick="post('/vivo')">En vivo</button>
-<button onclick="post('/guardar')">Guardar registro</button></p>
-<table id="tabla"><tr><th>Fecha</th><th>Objetivo</th><th>Detectadas</th><th>Dif.</th><th>Estado</th></tr></table>
-<script>
-const colores={INCOMPLETO:'#f38ba8',EXCEDIDO:'#fab387',COINCIDENTE:'#a6e3a1'};
-async function actualizar(){
- const r=await (await fetch('/estado')).json();
- obj.textContent=r.objetivo; det.textContent=r.detectadas;
- dif.textContent=(r.diferencia>0?'+':'')+r.diferencia;
- msg.textContent=r.mensaje; msg.style.color=colores[r.estado];
-}
-async function registros(){
- const r=await (await fetch('/registros')).json();
- tabla.innerHTML='<tr><th>Fecha</th><th>Objetivo</th><th>Detectadas</th><th>Dif.</th><th>Estado</th></tr>'+
-  r.map(x=>'<tr>'+x.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('');
-}
-async function post(url,body){await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},
- body:JSON.stringify(body||{})}); actualizar(); registros();}
-function fijar(){const v=parseInt(nuevo.value); if(v>0) post('/objetivo',{objetivo:v});}
-setInterval(actualizar,500); actualizar(); registros();
-</script></body></html>
+  <main class="contenedor" id="panel"
+    data-estado-url="{{ url_for('api_estado') }}"
+    data-objetivo-url="{{ url_for('api_objetivo') }}"
+    data-capturar-url="{{ url_for('api_capturar') }}"
+    data-vivo-url="{{ url_for('api_vivo') }}"
+    data-guardar-url="{{ url_for('api_guardar') }}"
+    data-servos-url="{{ url_for('api_servos') }}"
+    data-registros-url="{{ url_for('api_registros') }}"
+    data-stream-url="{{ url_for('video_feed') }}">
+    <div class="mesa">
+      <section class="camara" aria-labelledby="titulo-camara">
+        <div class="encabezado">
+          <h2 id="titulo-camara">Cámara</h2>
+          <div class="camara-controles">
+            <span class="indicador modo" id="modo-camara" data-modo="espera" role="status">En espera</span>
+            <button class="boton-texto" id="reconectar" type="button" disabled>Reconectar</button>
+          </div>
+        </div>
+        <div class="visor">
+          <img id="stream" alt="Vista de la bandeja de pastillas" hidden>
+          <p class="visor-mensaje" id="visor-mensaje" role="status">Conectando con la cámara…</p>
+        </div>
+        <div class="acciones-camara">
+          <div class="acciones-conteo">
+            <button class="boton boton-principal" id="capturar" type="button" disabled>Capturar</button>
+            <button class="boton" id="vivo" type="button" disabled>Reanudar video</button>
+            <button class="boton" id="guardar" type="button" disabled>Guardar registro</button>
+          </div>
+          <button class="boton boton-servos" id="servos" type="button" aria-describedby="aviso-servos" disabled>Mover servos</button>
+        </div>
+        <div class="avisos-camara">
+          <p class="aviso" id="aviso-camara" role="status"></p>
+          <p class="aviso aviso-servos" id="aviso-servos" role="status"></p>
+        </div>
+      </section>
+
+      <section class="conteo" aria-labelledby="titulo-conteo">
+        <h2 id="titulo-conteo">Conteo</h2>
+        <dl class="mediciones">
+          <div class="medicion-principal">
+            <dt>Detectadas</dt>
+            <dd id="detectadas">—</dd>
+          </div>
+          <div class="medicion">
+            <dt>Objetivo</dt>
+            <dd id="objetivo">—</dd>
+          </div>
+          <div class="medicion">
+            <dt>Diferencia</dt>
+            <dd id="diferencia">—</dd>
+          </div>
+        </dl>
+        <progress id="progreso" max="100" value="0" aria-label="Progreso hacia el objetivo"></progress>
+        <p class="estado-conteo" id="estado-conteo" role="status">Esperando lectura…</p>
+
+        <form class="objetivo-formulario" id="formulario-objetivo">
+          <label for="nuevo-objetivo">Cambiar objetivo</label>
+          <div class="objetivo-controles">
+            <div class="campo-cantidad">
+              <button id="menos" type="button" aria-label="Disminuir objetivo">−</button>
+              <input id="nuevo-objetivo" type="number" min="1" step="1" inputmode="numeric" placeholder="30">
+              <button id="mas" type="button" aria-label="Aumentar objetivo">+</button>
+            </div>
+            <button class="boton" id="fijar" type="submit">Fijar</button>
+          </div>
+          <div class="valores-rapidos" role="group" aria-label="Cantidades rápidas">
+            <button type="button" data-objetivo="10" aria-pressed="false">10</button>
+            <button type="button" data-objetivo="15" aria-pressed="false">15</button>
+            <button type="button" data-objetivo="20" aria-pressed="false">20</button>
+            <button type="button" data-objetivo="30" aria-pressed="false">30</button>
+            <button type="button" data-objetivo="50" aria-pressed="false">50</button>
+            <button type="button" data-objetivo="60" aria-pressed="false">60</button>
+          </div>
+          <p class="aviso" id="aviso-objetivo" role="status"></p>
+        </form>
+      </section>
+    </div>
+
+    <section class="historial" aria-labelledby="titulo-historial">
+      <div class="encabezado">
+        <div class="historial-titulo">
+          <h2 id="titulo-historial">Historial</h2>
+          <span id="total-registros" class="total-registros"></span>
+        </div>
+        <button class="boton-texto" id="actualizar-historial" type="button" disabled>Actualizar</button>
+      </div>
+      <div class="tabla-scroll" id="tabla-contenedor" role="region" aria-labelledby="titulo-historial" tabindex="0" hidden>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Fecha y hora</th>
+              <th scope="col" class="numero">Objetivo</th>
+              <th scope="col" class="numero">Detectadas</th>
+              <th scope="col" class="numero">Diferencia</th>
+              <th scope="col">Estado</th>
+            </tr>
+          </thead>
+          <tbody id="registros"></tbody>
+        </table>
+      </div>
+      <p class="historial-mensaje" id="aviso-historial" role="status">Cargando historial…</p>
+    </section>
+  </main>
+</body>
+</html>
