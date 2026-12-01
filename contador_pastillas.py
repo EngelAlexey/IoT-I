@@ -14,17 +14,21 @@
 #   0-9  escribir cantidad objetivo     Enter  confirmar objetivo
 #   c    vibrar, capturar y contar      r      volver al conteo en vivo
 #   +/-  ajustar umbral manual           a      umbral automático (Otsu)
-#   s    guardar registro en SQLite      q      salir
+#   s    guardar registro               q      salir
 # ================================================================================================
 
+import os
 import sqlite3
 import threading
 import time
+from contextlib import closing
 from datetime import datetime
 
 import cv2
 import numpy as np
 from flask import Flask, Response, jsonify, render_template_string, request
+
+from almacenamiento_s3 import encolar_envio, inicializar_envios, sincronizar_s3
 
 try:
     from picamera2 import Picamera2
@@ -50,6 +54,7 @@ AREA_MAX_BASE = 12000        # Área máxima de un grupo de pastillas en 640x480
 SEPARACION_WATERSHED = 0.55  # 0.4-0.8: más alto separa más agresivamente pastillas pegadas
 LECTURAS_ESTABLES = 5        # Mediana de N cuadros para evitar parpadeo del conteo
 DB = "smartpill.db"
+BUCKET_S3 = os.getenv("SMARTPILL_S3_BUCKET", "").strip()
 MOSTRAR_EN_MONITOR = True    # Ventana OpenCV en el monitor HDMI
 ANCHO_VENTANA = 800          # None para tamaño original; ej. 800 para ajustar en pantalla
 ALTO_VENTANA = 600
@@ -63,23 +68,28 @@ AMPLITUD_VIBRACION = 15      # Grados de giro a cada lado (ajustar según el sop
 # Base de datos (registro de operaciones)
 # ------------------------------------------------------------------------------------------------
 def init_db():
-    with sqlite3.connect(DB) as con:
+    with closing(sqlite3.connect(DB)) as con, con:
         con.execute("""CREATE TABLE IF NOT EXISTS conteos(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             fecha TEXT, objetivo INTEGER, detectadas INTEGER,
             diferencia INTEGER, estado TEXT)""")
+        if BUCKET_S3:
+            inicializar_envios(con)
 
 
-def guardar_registro(objetivo, detectadas, estado):
-    with sqlite3.connect(DB) as con:
+def guardar_registro(objetivo, detectadas, estado, jpeg=None):
+    ahora = datetime.now().astimezone()
+    with closing(sqlite3.connect(DB)) as con, con:
         con.execute("INSERT INTO conteos(fecha, objetivo, detectadas, diferencia, estado) "
                     "VALUES (?,?,?,?,?)",
-                    (datetime.now().isoformat(timespec="seconds"), objetivo, detectadas,
+                    (ahora.replace(tzinfo=None).isoformat(timespec="seconds"), objetivo, detectadas,
                      detectadas - objetivo, estado))
+        if BUCKET_S3:
+            encolar_envio(con, BUCKET_S3, ahora, objetivo, detectadas, estado, jpeg)
 
 
 def ultimos_registros(n=20):
-    with sqlite3.connect(DB) as con:
+    with closing(sqlite3.connect(DB)) as con:
         return con.execute("SELECT fecha, objetivo, detectadas, diferencia, estado FROM conteos "
                            "ORDER BY id DESC LIMIT ?", (n,)).fetchall()
 
@@ -306,6 +316,7 @@ class Estado:
         self.congelado = False
         self.solicitar_captura = False
         self.jpeg = None
+        self.imagen_conteo = None
         self.frame_id = 0
         self.historial = []
 
@@ -321,6 +332,26 @@ class Estado:
 estado = Estado()
 contador = Contador()
 vibrador = VibradorBandeja()
+
+
+def guardar_conteo_actual():
+    with estado.lock:
+        objetivo = estado.objetivo
+        detectadas = estado.detectadas
+        resultado, _, _ = estado.resultado()
+        imagen = estado.imagen_conteo
+
+    jpeg = None
+    if BUCKET_S3 and imagen is not None:
+        try:
+            ok, buffer = cv2.imencode(".jpg", imagen, [cv2.IMWRITE_JPEG_QUALITY, 80])
+            if ok:
+                jpeg = buffer.tobytes()
+        except cv2.error as error:
+            print(f"[Camara] Error al codificar la imagen del conteo: {error}", flush=True)
+
+    guardar_registro(objetivo, detectadas, resultado, jpeg)
+    return objetivo, detectadas, resultado
 
 
 def dibujar_panel(img, entrada_objetivo):
@@ -388,6 +419,7 @@ def ejecutar_captura_con_vibracion(cam):
         if lecturas:
             estado.historial = (estado.historial + lecturas)[-LECTURAS_ESTABLES:]
             estado.detectadas = int(np.median(lecturas))
+            estado.imagen_conteo = ultimo_frame
         estado.congelado = True
     return ultimo_frame
 
@@ -422,6 +454,7 @@ def bucle_camara():
 
             if pedida:
                 captura = ejecutar_captura_con_vibracion(cam)
+                congelado_actual = True
                 if captura is not None:
                     ultimo = captura
 
@@ -432,6 +465,7 @@ def bucle_camara():
                     estado.historial = (estado.historial + [cantidad])[-LECTURAS_ESTABLES:]
                     with estado.lock:
                         estado.detectadas = int(np.median(estado.historial))
+                        estado.imagen_conteo = anotada
                     ultimo = anotada
                 elif ultimo is None:
                     vista_espera = dibujar_panel(frame_sin_senal(), entrada)
@@ -462,7 +496,8 @@ def bucle_camara():
                 elif ord("0") <= tecla <= ord("9"):
                     entrada += chr(tecla)
                 elif tecla in (13, 10) and entrada:
-                    estado.objetivo = int(entrada)
+                    with estado.lock:
+                        estado.objetivo = int(entrada)
                     entrada = ""
                 elif tecla == 8:
                     entrada = entrada[:-1]
@@ -480,9 +515,8 @@ def bucle_camara():
                 elif tecla == ord("a"):
                     contador.umbral_manual = None
                 elif tecla == ord("s"):
-                    est, _, _ = estado.resultado()
-                    guardar_registro(estado.objetivo, estado.detectadas, est)
-                    print(f"Registro guardado: {estado.objetivo} / {estado.detectadas} ({est})", flush=True)
+                    objetivo, detectadas, est = guardar_conteo_actual()
+                    print(f"Registro guardado: {objetivo} / {detectadas} ({est})", flush=True)
             else:
                 time.sleep(0.03)
     finally:
@@ -584,8 +618,11 @@ def api_estado():
 
 @app.route("/objetivo", methods=["POST"])
 def api_objetivo():
-    estado.objetivo = int(request.json.get("objetivo", estado.objetivo))
-    return jsonify(ok=True, objetivo=estado.objetivo)
+    datos = request.json
+    with estado.lock:
+        objetivo = int(datos.get("objetivo", estado.objetivo))
+        estado.objetivo = objetivo
+    return jsonify(ok=True, objetivo=objetivo)
 
 
 @app.route("/capturar", methods=["POST"])
@@ -605,8 +642,7 @@ def api_vivo():
 
 @app.route("/guardar", methods=["POST"])
 def api_guardar():
-    est, _, _ = estado.resultado()
-    guardar_registro(estado.objetivo, estado.detectadas, est)
+    guardar_conteo_actual()
     return jsonify(ok=True)
 
 
@@ -617,6 +653,13 @@ def api_registros():
 
 if __name__ == "__main__":
     init_db()
+    detener_s3 = threading.Event()
+    if BUCKET_S3:
+        threading.Thread(target=sincronizar_s3, args=(DB, BUCKET_S3, detener_s3),
+                         daemon=True).start()
     threading.Thread(target=lambda: app.run(host="0.0.0.0", port=5000, debug=False,
                                             use_reloader=False), daemon=True).start()
-    bucle_camara()
+    try:
+        bucle_camara()
+    finally:
+        detener_s3.set()
