@@ -3,7 +3,13 @@ from contextlib import ExitStack
 
 import cv2
 
-from .configuracion import AMPLITUD_VIBRACION, CICLOS_VIBRACION, PINES_SERVO, RESOLUCION
+from .configuracion import (
+    AMPLITUD_VIBRACION,
+    CICLOS_VIBRACION,
+    PAUSA_VIBRACION,
+    PINES_SERVO,
+    RESOLUCION,
+)
 
 
 try:
@@ -107,17 +113,11 @@ class VibradorBandeja:
             for s in self.servos:
                 desconexion.callback(s.detach)
 
-            for i in range(CICLOS_VIBRACION):
-                sentido = 1 if i % 2 == 0 else -1
-                for idx, s in enumerate(self.servos):
-                    fase = sentido if idx == 0 else -sentido
-                    s.angle = fase * AMPLITUD_VIBRACION
-                time.sleep(0.06)
-
-                for idx, s in enumerate(self.servos):
-                    fase = -sentido if idx == 0 else sentido
-                    s.angle = fase * AMPLITUD_VIBRACION
-                time.sleep(0.06)
+            angulos = (AMPLITUD_VIBRACION, -AMPLITUD_VIBRACION) * CICLOS_VIBRACION
+            for angulo in angulos:
+                for s in self.servos:
+                    s.angle = angulo
+                time.sleep(PAUSA_VIBRACION)
 
             for s in self.servos:
                 s.angle = 0

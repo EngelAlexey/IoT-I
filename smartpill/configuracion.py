@@ -42,5 +42,6 @@ ALTO_VENTANA = 600
 
 # Servos de la bandeja.
 PINES_SERVO = [18, 13]       # GPIO 18 (pin físico 12) y GPIO 13 (pin físico 33).
-CICLOS_VIBRACION = 6
+CICLOS_VIBRACION = 3
 AMPLITUD_VIBRACION = 15      # Grados a cada lado.
+PAUSA_VIBRACION = 0.12       # Segundos en cada extremo.
