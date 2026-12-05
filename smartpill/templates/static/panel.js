@@ -15,6 +15,7 @@ const elementos = {
   vivo: porId("vivo"),
   guardar: porId("guardar"),
   servos: porId("servos"),
+  bucleServos: porId("bucle-servos"),
   avisoCamara: porId("aviso-camara"),
   avisoServos: porId("aviso-servos"),
   formularioArea: porId("formulario-area"),
@@ -57,6 +58,9 @@ let conectado = false;
 let conexionInterrumpida = false;
 let congelado = false;
 let servosDisponibles = false;
+let servosEnBucle = false;
+let operacionBucleServos = false;
+let revisionBucleServos = 0;
 let operacionCamara = false;
 let operacionObjetivo = false;
 let objetivoActual = 30;
@@ -163,10 +167,14 @@ function enviar(url, error, datos = {}) {
 
 function actualizarControlesCamara() {
   const bloqueados = operacionCamara || !conectado;
-  elementos.capturar.disabled = bloqueados;
+  elementos.capturar.disabled = bloqueados || servosEnBucle || operacionBucleServos;
   elementos.vivo.disabled = bloqueados || !congelado;
   elementos.guardar.disabled = bloqueados;
-  elementos.servos.disabled = bloqueados || !servosDisponibles;
+  elementos.servos.disabled = bloqueados || !servosDisponibles || servosEnBucle || operacionBucleServos;
+  elementos.bucleServos.disabled = !conectado || !servosDisponibles || operacionBucleServos
+    || (operacionCamara && !servosEnBucle);
+  elementos.bucleServos.dataset.activo = servosEnBucle;
+  if (!operacionBucleServos) cambiarTexto(elementos.bucleServos, servosEnBucle ? "Detener bucle" : "Mover servos en bucle");
   elementos.controlesArea.disabled = bloqueados || !areaActual;
 }
 
@@ -195,6 +203,7 @@ async function actualizarEstado() {
   if (consultandoEstado) return;
   consultandoEstado = true;
   const areaAntesDeConsultar = areaActual;
+  const revisionBucleConsultada = revisionBucleServos;
   try {
     const estado = await pedir(rutas.estadoUrl, "Sin conexión");
     conectado = true;
@@ -208,6 +217,15 @@ async function actualizarEstado() {
       mostrarAviso(elementos.avisoServos, disponibles ? "" : "No hay servos disponibles.");
     }
     servosDisponibles = disponibles;
+    if (!operacionBucleServos && revisionBucleConsultada === revisionBucleServos) {
+      const activo = Boolean(estado.servos_en_bucle);
+      if (estado.error_bucle_servos && disponibles && !operacionCamara) {
+        mostrarAviso(elementos.avisoServos, estado.error_bucle_servos, "error");
+      } else if (activo !== servosEnBucle) {
+        mostrarAviso(elementos.avisoServos, activo ? "Servos en movimiento continuo." : "Bucle de servos detenido.");
+      }
+      servosEnBucle = activo;
+    }
 
     if (estado.roi && estado.resolucion && areaAntesDeConsultar === areaActual) {
       resolucionCamara = estado.resolucion;
@@ -377,6 +395,27 @@ function conectarAccion(boton, textoEnCurso, aviso, accion) {
   });
 }
 
+async function cambiarBucleServos() {
+  if (elementos.bucleServos.disabled) return;
+  const activo = !servosEnBucle;
+  operacionBucleServos = true;
+  actualizarControlesCamara();
+  cambiarTexto(elementos.bucleServos, activo ? "Iniciando bucle…" : "Deteniendo bucle…");
+  mostrarAviso(elementos.avisoServos, "");
+  try {
+    const datos = await enviar(rutas.bucleServosUrl, "No se pudo cambiar el bucle de los servos.", { activo });
+    servosEnBucle = datos.activo;
+    mostrarAviso(elementos.avisoServos, servosEnBucle ? "Servos en movimiento continuo." : "Bucle de servos detenido.");
+  } catch (error) {
+    mostrarAviso(elementos.avisoServos, error.message, "error");
+  } finally {
+    revisionBucleServos += 1;
+    operacionBucleServos = false;
+    actualizarControlesCamara();
+    actualizarEstado();
+  }
+}
+
 if (vistaPrevia) {
   cambiarTexto(elementos.conexion, "Vista previa");
   cambiarTexto(elementos.visorMensaje, "Abre SmartPill desde su servidor para usar la cámara y los servos.");
@@ -406,6 +445,7 @@ if (vistaPrevia) {
     await enviar(rutas.servosUrl, "No se pudieron mover los servos.");
     return congelado ? "Movimiento completado. La imagen sigue congelada." : "Movimiento completado.";
   });
+  elementos.bucleServos.addEventListener("click", cambiarBucleServos);
 
   elementos.actualizarHistorial.addEventListener("click", cargarRegistros);
   actualizarEstado();

@@ -105,11 +105,12 @@ class VibradorBandeja:
                 for s in self.servos:
                     s.detach()
 
-    def vibrar(self):
+    def vibrar(self, detener=None):
         """Sacude la bandeja con los servos disponibles."""
         if not self.servos:
             return
 
+        pausar = time.sleep if detener is None else detener.wait
         with ExitStack() as desconexion:
             for s in self.servos:
                 desconexion.callback(s.detach)
@@ -118,12 +119,13 @@ class VibradorBandeja:
             for angulo in angulos:
                 for s in self.servos:
                     s.angle = angulo
-                time.sleep(PAUSA_VIBRACION)
+                if pausar(PAUSA_VIBRACION):
+                    break
 
             for s in self.servos:
                 s.angle = 0
             time.sleep(0.15)
-        time.sleep(0.25)
+        pausar(0.25)
 
     def cerrar(self):
         for s in self.servos:

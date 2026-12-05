@@ -26,6 +26,7 @@
     data-vivo-url="{{ url_for('api_vivo') }}"
     data-guardar-url="{{ url_for('api_guardar') }}"
     data-servos-url="{{ url_for('api_servos') }}"
+    data-bucle-servos-url="{{ url_for('api_bucle_servos') }}"
     data-registros-url="{{ url_for('api_registros') }}"
     data-stream-url="{{ url_for('video_feed') }}">
     <div class="mesa">
@@ -47,7 +48,10 @@
             <button class="boton" id="vivo" type="button" disabled>Reanudar video</button>
             <button class="boton" id="guardar" type="button" disabled>Guardar registro</button>
           </div>
-          <button class="boton boton-servos" id="servos" type="button" aria-describedby="aviso-servos" disabled>Mover servos</button>
+          <div class="acciones-servos" role="group" aria-label="Movimiento de servos">
+            <button class="boton boton-servos" id="servos" type="button" aria-describedby="aviso-servos" disabled>Mover servos</button>
+            <button class="boton boton-servos" id="bucle-servos" type="button" aria-describedby="aviso-servos" disabled>Mover servos en bucle</button>
+          </div>
         </div>
         <div class="avisos-camara">
           <p class="aviso" id="aviso-camara" role="status"></p>

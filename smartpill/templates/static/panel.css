@@ -219,7 +219,7 @@ h2 {
   pointer-events: none;
 }
 
-.acciones-camara, .acciones-conteo, .objetivo-controles, .acciones-area, .edicion-area {
+.acciones-camara, .acciones-conteo, .acciones-servos, .objetivo-controles, .acciones-area, .edicion-area {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -228,6 +228,10 @@ h2 {
 
 .acciones-camara {
   margin-top: .9rem;
+}
+
+.acciones-servos {
+  margin-inline-start: auto;
 }
 
 .boton {
@@ -260,10 +264,14 @@ h2 {
 
 .boton-servos {
   min-width: 8.4rem;
-  margin-inline-start: auto;
   border-color: var(--acento);
   background: transparent;
   color: var(--acento);
+}
+
+.boton-servos[data-activo="true"] {
+  border-color: var(--error);
+  color: var(--error);
 }
 
 .aviso {
@@ -603,13 +611,12 @@ td {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .acciones-conteo {
+  .acciones-conteo, .acciones-servos {
     display: contents;
   }
 
   .boton-servos {
     min-width: 0;
-    margin-inline-start: 0;
   }
 
   .aviso-servos {

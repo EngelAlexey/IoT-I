@@ -32,6 +32,10 @@ class Estado:
         self.historial = []
         self.roi = config.roi_predeterminada()
         self.revision_roi = 0
+        self.hilo_bucle_servos = None
+        self.detener_bucle_servos = threading.Event()
+        self.error_bucle_servos = ""
+        self.cerrando = False
 
     def resultado(self):
         dif = self.detectadas - self.objetivo
@@ -47,6 +51,29 @@ contador = Contador()
 vibrador = VibradorBandeja()
 lock_vibrador = threading.Lock()
 CAMPOS_ROI = ("x", "y", "ancho", "alto")
+
+
+def ejecutar_bucle_servos():
+    error = ""
+    try:
+        while not estado.detener_bucle_servos.is_set():
+            vibrador.vibrar(estado.detener_bucle_servos)
+    except Exception:
+        app.logger.exception("Error durante el movimiento en bucle de los servos")
+        error = "El bucle de los servos se detuvo por un error."
+    finally:
+        with estado.lock:
+            estado.error_bucle_servos = error
+            estado.hilo_bucle_servos = None
+            lock_vibrador.release()
+
+
+def detener_bucle_servos():
+    with estado.lock:
+        hilo = estado.hilo_bucle_servos
+        estado.detener_bucle_servos.set()
+    if hilo is not None:
+        hilo.join()
 
 
 def guardar_conteo_actual():
@@ -100,8 +127,7 @@ def dibujar_panel(img, entrada_objetivo):
                 cv2.FONT_HERSHEY_SIMPLEX, 0.95 * escala, color, grosor_msg)
 
     modo = "CAPTURA" if estado.congelado else "EN VIVO"
-    brillo = config.BLANCO_BRILLO_MIN if contador.umbral_manual is None else contador.umbral_manual
-    info_der = f"{modo} | brillo:{brillo}"
+    info_der = f"{modo} | ajuste blanco {contador.ajuste_brillo:+d}"
     (tw, _), _ = cv2.getTextSize(info_der, cv2.FONT_HERSHEY_SIMPLEX, 0.58 * escala, 1)
     cv2.putText(img, info_der, (max(x_dif, w - tw - int(w * 0.015)), y_fila2),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.58 * escala, (200, 200, 200), 1)
@@ -222,18 +248,17 @@ def bucle_camara():
                 elif tecla == 8:
                     entrada = entrada[:-1]
                 elif tecla == ord("c"):
-                    ejecutar_captura_con_vibracion(cam)
+                    with estado.lock:
+                        if not lock_vibrador.locked():
+                            estado.solicitar_captura = True
                 elif tecla == ord("r"):
                     with estado.lock:
                         estado.congelado = False
                 elif tecla in (ord("+"), ord("-")):
-                    brillo = contador.umbral_manual
-                    if brillo is None:
-                        brillo = config.BLANCO_BRILLO_MIN
                     ajuste = 5 if tecla == ord("+") else -5
-                    contador.umbral_manual = max(min(160, config.BLANCO_BRILLO_MIN), min(255, brillo + ajuste))
+                    contador.ajuste_brillo = max(-100, min(100, contador.ajuste_brillo + ajuste))
                 elif tecla == ord("a"):
-                    contador.umbral_manual = None
+                    contador.ajuste_brillo = 0
                 elif tecla == ord("s"):
                     registro = guardar_conteo_actual()
                     if registro is not None:
@@ -242,8 +267,6 @@ def bucle_camara():
             else:
                 time.sleep(0.05 if ultimo is None else 0.03)
     finally:
-        with lock_vibrador:
-            vibrador.cerrar()
         cam.cerrar()
         cv2.destroyAllWindows()
 
@@ -292,6 +315,8 @@ def api_estado():
                        diferencia=estado.detectadas - estado.objetivo,
                        estado=est, mensaje=msg, congelado=estado.congelado,
                        servos_disponibles=bool(vibrador.servos),
+                       servos_en_bucle=estado.hilo_bucle_servos is not None,
+                       error_bucle_servos=estado.error_bucle_servos,
                        roi=dict(zip(CAMPOS_ROI, estado.roi)),
                        resolucion=dict(ancho=RESOLUCION[0], alto=RESOLUCION[1]))
 
@@ -338,7 +363,9 @@ def api_objetivo():
 @app.route("/capturar", methods=["POST"])
 def api_capturar():
     with estado.lock:
-        if estado.solicitar_captura or lock_vibrador.locked():
+        if estado.hilo_bucle_servos is not None:
+            return jsonify(ok=False, mensaje="Detén el bucle de los servos para capturar."), 409
+        if estado.cerrando or estado.solicitar_captura or lock_vibrador.locked():
             return jsonify(ok=False, mensaje="La bandeja está ocupada."), 409
         estado.solicitar_captura = True
     time.sleep(1.3)
@@ -348,8 +375,9 @@ def api_capturar():
 @app.route("/servos", methods=["POST"])
 def api_servos():
     with estado.lock:
-        if estado.solicitar_captura or not lock_vibrador.acquire(blocking=False):
+        if estado.cerrando or estado.solicitar_captura or not lock_vibrador.acquire(blocking=False):
             return jsonify(ok=False, mensaje="La bandeja está ocupada."), 409
+        estado.error_bucle_servos = ""
 
     try:
         if not vibrador.servos:
@@ -362,6 +390,42 @@ def api_servos():
         return jsonify(ok=False, mensaje="No se pudieron mover los servos."), 500
     finally:
         lock_vibrador.release()
+
+
+@app.route("/servos/bucle", methods=["POST"])
+def api_bucle_servos():
+    datos = request.get_json(silent=True)
+    if not isinstance(datos, dict) or type(datos.get("activo")) is not bool:
+        return jsonify(ok=False, mensaje="Indica si quieres activar el bucle de los servos."), 400
+
+    if not datos["activo"]:
+        detener_bucle_servos()
+        with estado.lock:
+            return jsonify(ok=True, activo=estado.hilo_bucle_servos is not None)
+
+    with estado.lock:
+        if estado.cerrando:
+            return jsonify(ok=False, mensaje="SmartPill se está cerrando."), 409
+        if estado.hilo_bucle_servos is not None:
+            if estado.detener_bucle_servos.is_set():
+                return jsonify(ok=False, mensaje="Espera a que se detenga el bucle de los servos."), 409
+            return jsonify(ok=True, activo=True)
+        if not vibrador.servos:
+            return jsonify(ok=False, mensaje="No hay servos disponibles."), 503
+        if estado.solicitar_captura or not lock_vibrador.acquire(blocking=False):
+            return jsonify(ok=False, mensaje="La bandeja está ocupada."), 409
+
+        estado.error_bucle_servos = ""
+        estado.detener_bucle_servos.clear()
+        hilo = threading.Thread(target=ejecutar_bucle_servos, daemon=True)
+        try:
+            hilo.start()
+        except RuntimeError:
+            lock_vibrador.release()
+            app.logger.exception("No se pudo iniciar el bucle de los servos")
+            return jsonify(ok=False, mensaje="No se pudo iniciar el bucle de los servos."), 500
+        estado.hilo_bucle_servos = hilo
+    return jsonify(ok=True, activo=True)
 
 
 @app.route("/vivo", methods=["POST"])
@@ -395,3 +459,8 @@ def main():
         bucle_camara()
     finally:
         detener_s3.set()
+        with estado.lock:
+            estado.cerrando = True
+        detener_bucle_servos()
+        with lock_vibrador:
+            vibrador.cerrar()

@@ -28,13 +28,15 @@ python -u -m smartpill
 
 Abre `http://IP_DE_LA_RASPBERRY:5000` desde la red local para usar la cámara, **Mover servos**, **Capturar** y **Guardar registro**. El comando `python3 -u contador_pastillas.py` sigue disponible para instalaciones que ya lo usaban.
 
+Usa **Mover servos en bucle** para repetir la vibración. En modo en vivo puedes seguir viendo el conteo. Pulsa **Detener bucle** antes de capturar o de mover los servos una sola vez.
+
 Puedes abrir `smartpill/templates/index.html` con Go Live para revisar el diseño, el tema y el campo de objetivo. Abre la aplicación en el puerto 5000 para usar la cámara, los servos y el historial.
 
 | Control del monitor | Acción |
 | --- | --- |
 | `0` a `9` y `Enter` | Escribir y confirmar el conteo objetivo. |
 | `c` y `r` | Capturar con vibración y volver al modo en vivo, respectivamente. |
-| `+`, `-` y `a` | Subir o bajar el brillo mínimo de las pastillas blancas o restablecerlo. |
+| `+`, `-` y `a` | Subir o bajar el brillo mínimo de las píldoras o restablecer el ajuste automático. |
 | `s` y `q` | Guardar el registro y salir, respectivamente. |
 
 ## Área y colores de detección
@@ -43,7 +45,7 @@ En el panel web, abre **Área de detección** debajo de la cámara. Edita **X**,
 
 **Restablecer** recupera el área predeterminada. Los cambios del panel duran hasta reiniciar SmartPill. Para fijar un área de inicio, edita `ROI` como `(x, y, ancho, alto)` en `smartpill/configuracion.py`.
 
-El contador busca píldoras blancas dentro del contorno de la bandeja verde fosforescente y del área seleccionada. Los rangos HSV de verde y blanco se ajustan en `smartpill/configuracion.py` si cambia la iluminación.
+El contador busca píldoras blancas dentro del contorno de la bandeja verde fosforescente y del área seleccionada. Compara el brillo de cada zona blanca con el verde cercano para compensar diferencias de iluminación. Los rangos HSV y el brillo relativo se pueden ajustar en `smartpill/configuracion.py`.
 
 ## Configuración local y AWS
 
