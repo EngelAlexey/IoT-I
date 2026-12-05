@@ -17,6 +17,16 @@ const elementos = {
   servos: porId("servos"),
   avisoCamara: porId("aviso-camara"),
   avisoServos: porId("aviso-servos"),
+  formularioArea: porId("formulario-area"),
+  controlesArea: porId("controles-area"),
+  camposArea: {
+    x: porId("area-x"),
+    y: porId("area-y"),
+    ancho: porId("area-ancho"),
+    alto: porId("area-alto"),
+  },
+  restablecerArea: porId("restablecer-area"),
+  avisoArea: porId("aviso-area"),
   detectadas: porId("detectadas"),
   objetivo: porId("objetivo"),
   diferencia: porId("diferencia"),
@@ -53,6 +63,9 @@ let objetivoActual = 30;
 let consultandoEstado = false;
 let consultaHistorial = 0;
 let reintentoVideo;
+let areaActual;
+let resolucionCamara;
+let editandoArea = false;
 
 function cambiarTexto(elemento, texto) {
   if (elemento.textContent !== texto) elemento.textContent = texto;
@@ -154,6 +167,7 @@ function actualizarControlesCamara() {
   elementos.vivo.disabled = bloqueados || !congelado;
   elementos.guardar.disabled = bloqueados;
   elementos.servos.disabled = bloqueados || !servosDisponibles;
+  elementos.controlesArea.disabled = bloqueados || !areaActual;
 }
 
 function conSigno(numero) {
@@ -169,9 +183,18 @@ function mostrarObjetivo(objetivo) {
   }
 }
 
+function mostrarArea(area) {
+  areaActual = area;
+  if (editandoArea) return;
+  for (const [nombre, campo] of Object.entries(elementos.camposArea)) {
+    if (campo.valueAsNumber !== area[nombre]) campo.value = area[nombre];
+  }
+}
+
 async function actualizarEstado() {
   if (consultandoEstado) return;
   consultandoEstado = true;
+  const areaAntesDeConsultar = areaActual;
   try {
     const estado = await pedir(rutas.estadoUrl, "Sin conexión");
     conectado = true;
@@ -186,6 +209,10 @@ async function actualizarEstado() {
     }
     servosDisponibles = disponibles;
 
+    if (estado.roi && estado.resolucion && areaAntesDeConsultar === areaActual) {
+      resolucionCamara = estado.resolucion;
+      mostrarArea(estado.roi);
+    }
     mostrarObjetivo(estado.objetivo);
     cambiarTexto(elementos.detectadas, String(estado.detectadas));
     cambiarTexto(elementos.diferencia, conSigno(estado.diferencia));
@@ -289,6 +316,45 @@ elementos.mas.addEventListener("click", () => ajustarObjetivo(1));
 for (const boton of elementos.valoresRapidos) {
   boton.addEventListener("click", () => fijarObjetivo(Number(boton.dataset.objetivo)));
 }
+
+async function actualizarArea(roi) {
+  if (elementos.controlesArea.disabled) return;
+  if (roi && (roi.x + roi.ancho > resolucionCamara.ancho || roi.y + roi.alto > resolucionCamara.alto)) {
+    const { ancho, alto } = resolucionCamara;
+    mostrarAviso(elementos.avisoArea, `El rectángulo debe quedar dentro de la imagen de ${ancho} × ${alto} píxeles.`, "error");
+    return;
+  }
+  operacionCamara = true;
+  actualizarControlesCamara();
+  mostrarAviso(elementos.avisoArea, "Aplicando área de detección…");
+  try {
+    const datos = await enviar(rutas.roiUrl, "No se pudo cambiar el área de detección.", { roi });
+    editandoArea = false;
+    congelado = datos.congelado;
+    mostrarArea(datos.roi);
+    actualizarModo();
+    mostrarAviso(elementos.avisoArea, roi ? "Área de detección actualizada." : "Área de detección restablecida.");
+    await actualizarEstado();
+  } catch (error) {
+    mostrarAviso(elementos.avisoArea, error.message, "error");
+  } finally {
+    operacionCamara = false;
+    actualizarControlesCamara();
+  }
+}
+
+elementos.formularioArea.addEventListener("input", () => {
+  editandoArea = true;
+  mostrarAviso(elementos.avisoArea, "");
+});
+
+elementos.formularioArea.addEventListener("submit", (evento) => {
+  evento.preventDefault();
+  const roi = Object.fromEntries(Object.entries(elementos.camposArea).map(([nombre, campo]) => [nombre, campo.valueAsNumber]));
+  actualizarArea(roi);
+});
+
+elementos.restablecerArea.addEventListener("click", () => actualizarArea(null));
 
 function conectarAccion(boton, textoEnCurso, aviso, accion) {
   boton.addEventListener("click", async () => {

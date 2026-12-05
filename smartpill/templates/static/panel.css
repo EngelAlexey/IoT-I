@@ -219,7 +219,7 @@ h2 {
   pointer-events: none;
 }
 
-.acciones-camara, .acciones-conteo, .objetivo-controles {
+.acciones-camara, .acciones-conteo, .objetivo-controles, .acciones-area, .edicion-area {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -284,6 +284,63 @@ h2 {
 
 .aviso-servos {
   margin-inline-start: auto;
+}
+
+.area-deteccion {
+  margin-top: 1rem;
+  padding-top: .85rem;
+  border-top: 1px solid var(--borde);
+}
+
+.area-deteccion fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.area-deteccion legend {
+  padding: 0;
+  font-size: .9375rem;
+  font-weight: 680;
+}
+
+.ayuda-area {
+  margin-top: .3rem;
+  color: var(--secundario);
+  font-size: .8125rem;
+}
+
+.edicion-area {
+  align-items: flex-end;
+  margin-top: .55rem;
+}
+
+.campos-area {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  flex: 1 1 16rem;
+  max-width: 21rem;
+  gap: .45rem;
+}
+
+.campos-area label {
+  color: var(--secundario);
+  font-size: .8125rem;
+  font-weight: 600;
+}
+
+.campos-area input {
+  display: block;
+  width: 100%;
+  min-height: 2.75rem;
+  margin-top: .25rem;
+  padding: .45rem;
+  border: 1px solid var(--borde-control);
+  border-radius: .35rem;
+  background: var(--superficie);
+  color: var(--tinta);
+  font-variant-numeric: tabular-nums;
 }
 
 .conteo {

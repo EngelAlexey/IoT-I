@@ -33,7 +33,8 @@ class Camara:
             try:
                 self.picam2 = Picamera2()
                 config = self.picam2.create_video_configuration(
-                    main={"size": RESOLUCION, "format": "BGR888"},
+                    # Picamera2 entrega los canales en orden BGR con RGB888.
+                    main={"size": RESOLUCION, "format": "RGB888"},
                     buffer_count=2
                 )
                 self.picam2.configure(config)

@@ -30,6 +30,8 @@ class Estado:
         self.imagen_conteo = None
         self.frame_id = 0
         self.historial = []
+        self.roi = config.roi_predeterminada()
+        self.revision_roi = 0
 
     def resultado(self):
         dif = self.detectadas - self.objetivo
@@ -44,10 +46,13 @@ estado = Estado()
 contador = Contador()
 vibrador = VibradorBandeja()
 lock_vibrador = threading.Lock()
+CAMPOS_ROI = ("x", "y", "ancho", "alto")
 
 
 def guardar_conteo_actual():
     with estado.lock:
+        if estado.revision_roi and estado.imagen_conteo is None:
+            return None
         objetivo = estado.objetivo
         detectadas = estado.detectadas
         resultado, _, _ = estado.resultado()
@@ -95,8 +100,8 @@ def dibujar_panel(img, entrada_objetivo):
                 cv2.FONT_HERSHEY_SIMPLEX, 0.95 * escala, color, grosor_msg)
 
     modo = "CAPTURA" if estado.congelado else "EN VIVO"
-    umbral = "auto" if contador.umbral_manual is None else contador.umbral_manual
-    info_der = f"{modo} | umb:{umbral}"
+    brillo = config.BLANCO_BRILLO_MIN if contador.umbral_manual is None else contador.umbral_manual
+    info_der = f"{modo} | brillo:{brillo}"
     (tw, _), _ = cv2.getTextSize(info_der, cv2.FONT_HERSHEY_SIMPLEX, 0.58 * escala, 1)
     cv2.putText(img, info_der, (max(x_dif, w - tw - int(w * 0.015)), y_fila2),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.58 * escala, (200, 200, 200), 1)
@@ -120,6 +125,8 @@ def ejecutar_captura_con_vibracion(cam):
     with lock_vibrador:
         with estado.lock:
             estado.solicitar_captura = False
+            roi = estado.roi
+            revision_roi = estado.revision_roi
         vibrador.vibrar()
         with estado.lock:
             estado.congelado = False
@@ -129,10 +136,12 @@ def ejecutar_captura_con_vibracion(cam):
         for _ in range(LECTURAS_ESTABLES):
             f = cam.leer()
             if f is not None:
-                n, anotada, _ = contador.contar(f)
+                n, anotada, _ = contador.contar(f, roi)
                 lecturas.append(n)
                 ultimo_frame = anotada
         with estado.lock:
+            if revision_roi != estado.revision_roi:
+                return None
             if lecturas:
                 estado.historial = (estado.historial + lecturas)[-LECTURAS_ESTABLES:]
                 estado.detectadas = int(np.median(lecturas))
@@ -148,7 +157,6 @@ def bucle_camara():
 
     cam = Camara()
     entrada = ""
-    ultimo = None
 
     ok_init, buf_init = cv2.imencode(".jpg", frame_sin_senal(), [int(cv2.IMWRITE_JPEG_QUALITY), 80])
     if ok_init:
@@ -166,49 +174,46 @@ def bucle_camara():
             with estado.lock:
                 pedida = estado.solicitar_captura
                 congelado_actual = estado.congelado
+                roi = estado.roi
+                revision_roi = estado.revision_roi
+                ultimo = estado.imagen_conteo
 
             if pedida:
-                captura = ejecutar_captura_con_vibracion(cam)
-                congelado_actual = True
-                if captura is not None:
-                    ultimo = captura
+                ejecutar_captura_con_vibracion(cam)
+                continue
 
             if not congelado_actual or ultimo is None:
                 frame = cam.leer()
                 if frame is not None:
-                    cantidad, anotada, _ = contador.contar(frame)
-                    estado.historial = (estado.historial + [cantidad])[-LECTURAS_ESTABLES:]
+                    cantidad, anotada, _ = contador.contar(frame, roi)
                     with estado.lock:
+                        if revision_roi != estado.revision_roi:
+                            continue
+                        estado.historial = (estado.historial + [cantidad])[-LECTURAS_ESTABLES:]
                         estado.detectadas = int(np.median(estado.historial))
                         estado.imagen_conteo = anotada
                     ultimo = anotada
-                elif ultimo is None:
-                    vista_espera = dibujar_panel(frame_sin_senal(), entrada)
-                    ok_e, buf_e = cv2.imencode(".jpg", vista_espera, [int(cv2.IMWRITE_JPEG_QUALITY), 80])
-                    if ok_e:
-                        with estado.lock:
-                            estado.jpeg = buf_e.tobytes()
-                            estado.frame_id += 1
-                    if MOSTRAR_EN_MONITOR:
-                        cv2.imshow("SmartPill Counter", vista_espera)
-                        if (cv2.waitKey(1) & 0xFF) == ord("q"):
-                            break
-                    time.sleep(0.05)
-                    continue
 
-            vista = dibujar_panel(ultimo.copy(), entrada)
+            vista = frame_sin_senal() if ultimo is None else ultimo
             ok, buf = cv2.imencode(".jpg", vista, [int(cv2.IMWRITE_JPEG_QUALITY), 80])
             if ok:
                 with estado.lock:
+                    if revision_roi != estado.revision_roi:
+                        continue
                     estado.jpeg = buf.tobytes()
                     estado.frame_id += 1
 
             if MOSTRAR_EN_MONITOR:
+                if ultimo is not None:
+                    vista = dibujar_panel(ultimo.copy(), entrada)
                 cv2.imshow("SmartPill Counter", vista)
                 tecla = cv2.waitKey(1) & 0xFF
                 if tecla == ord("q"):
                     break
-                elif ord("0") <= tecla <= ord("9"):
+                if ultimo is None:
+                    time.sleep(0.05)
+                    continue
+                if ord("0") <= tecla <= ord("9"):
                     entrada += chr(tecla)
                 elif tecla in (13, 10) and entrada:
                     with estado.lock:
@@ -217,23 +222,25 @@ def bucle_camara():
                 elif tecla == 8:
                     entrada = entrada[:-1]
                 elif tecla == ord("c"):
-                    captura = ejecutar_captura_con_vibracion(cam)
-                    if captura is not None:
-                        ultimo = captura
+                    ejecutar_captura_con_vibracion(cam)
                 elif tecla == ord("r"):
                     with estado.lock:
                         estado.congelado = False
-                elif tecla == ord("+"):
-                    contador.umbral_manual = min(255, (contador.umbral_manual or 127) + 5)
-                elif tecla == ord("-"):
-                    contador.umbral_manual = max(0, (contador.umbral_manual or 127) - 5)
+                elif tecla in (ord("+"), ord("-")):
+                    brillo = contador.umbral_manual
+                    if brillo is None:
+                        brillo = config.BLANCO_BRILLO_MIN
+                    ajuste = 5 if tecla == ord("+") else -5
+                    contador.umbral_manual = max(min(160, config.BLANCO_BRILLO_MIN), min(255, brillo + ajuste))
                 elif tecla == ord("a"):
                     contador.umbral_manual = None
                 elif tecla == ord("s"):
-                    objetivo, detectadas, est = guardar_conteo_actual()
-                    print(f"Registro guardado: {objetivo} / {detectadas} ({est})", flush=True)
+                    registro = guardar_conteo_actual()
+                    if registro is not None:
+                        objetivo, detectadas, est = registro
+                        print(f"Registro guardado: {objetivo} / {detectadas} ({est})", flush=True)
             else:
-                time.sleep(0.03)
+                time.sleep(0.05 if ultimo is None else 0.03)
     finally:
         with lock_vibrador:
             vibrador.cerrar()
@@ -284,7 +291,39 @@ def api_estado():
         return jsonify(objetivo=estado.objetivo, detectadas=estado.detectadas,
                        diferencia=estado.detectadas - estado.objetivo,
                        estado=est, mensaje=msg, congelado=estado.congelado,
-                       servos_disponibles=bool(vibrador.servos))
+                       servos_disponibles=bool(vibrador.servos),
+                       roi=dict(zip(CAMPOS_ROI, estado.roi)),
+                       resolucion=dict(ancho=RESOLUCION[0], alto=RESOLUCION[1]))
+
+
+@app.route("/roi", methods=["POST"])
+def api_roi():
+    datos = request.get_json(silent=True)
+    if not isinstance(datos, dict) or "roi" not in datos:
+        return jsonify(ok=False, mensaje="Indica un área de detección."), 400
+
+    seleccion = datos["roi"]
+    if seleccion is None:
+        roi = config.roi_predeterminada()
+    elif isinstance(seleccion, dict):
+        roi = tuple(seleccion.get(campo) for campo in CAMPOS_ROI)
+    else:
+        roi = ()
+
+    if not config.roi_valida(roi):
+        return jsonify(ok=False, mensaje="El área debe quedar dentro de la imagen."), 400
+
+    with estado.lock:
+        if roi != estado.roi:
+            estado.roi = roi
+            estado.revision_roi += 1
+            estado.historial.clear()
+            estado.detectadas = 0
+            estado.imagen_conteo = None
+            estado.jpeg = None
+            estado.congelado = False
+        congelado = estado.congelado
+    return jsonify(ok=True, roi=dict(zip(CAMPOS_ROI, roi)), congelado=congelado)
 
 
 @app.route("/objetivo", methods=["POST"])
@@ -334,7 +373,8 @@ def api_vivo():
 
 @app.route("/guardar", methods=["POST"])
 def api_guardar():
-    guardar_conteo_actual()
+    if guardar_conteo_actual() is None:
+        return jsonify(ok=False, mensaje="Espera una lectura del área ajustada."), 409
     return jsonify(ok=True)
 
 

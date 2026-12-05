@@ -20,6 +20,7 @@
 
   <main class="contenedor" id="panel"
     data-estado-url="{{ url_for('api_estado') }}"
+    data-roi-url="{{ url_for('api_roi') }}"
     data-objetivo-url="{{ url_for('api_objetivo') }}"
     data-capturar-url="{{ url_for('api_capturar') }}"
     data-vivo-url="{{ url_for('api_vivo') }}"
@@ -52,6 +53,25 @@
           <p class="aviso" id="aviso-camara" role="status"></p>
           <p class="aviso aviso-servos" id="aviso-servos" role="status"></p>
         </div>
+        <form class="area-deteccion" id="formulario-area">
+          <fieldset id="controles-area" aria-describedby="ayuda-area" disabled>
+            <legend>Área de detección</legend>
+            <p class="ayuda-area" id="ayuda-area">El rectángulo de la cámara usa coordenadas en píxeles desde la esquina superior izquierda.</p>
+            <div class="edicion-area">
+              <div class="campos-area">
+                <label for="area-x">X<input id="area-x" name="x" type="number" min="0" step="1" required></label>
+                <label for="area-y">Y<input id="area-y" name="y" type="number" min="0" step="1" required></label>
+                <label for="area-ancho">Ancho<input id="area-ancho" name="ancho" type="number" min="1" step="1" required></label>
+                <label for="area-alto">Alto<input id="area-alto" name="alto" type="number" min="1" step="1" required></label>
+              </div>
+              <div class="acciones-area">
+                <button class="boton" type="submit">Aplicar</button>
+                <button class="boton" id="restablecer-area" type="button">Restablecer</button>
+              </div>
+            </div>
+          </fieldset>
+          <p class="aviso" id="aviso-area" role="status"></p>
+        </form>
       </section>
 
       <section class="conteo" aria-labelledby="titulo-conteo">
