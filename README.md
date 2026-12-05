@@ -28,7 +28,7 @@ python -u -m smartpill
 
 Abre `http://IP_DE_LA_RASPBERRY:5000` desde la red local para usar la cámara, **Mover servos**, **Capturar** y **Guardar registro**. El comando `python3 -u contador_pastillas.py` sigue disponible para instalaciones que ya lo usaban.
 
-Usa **Mover servos en bucle** para repetir la vibración. En modo en vivo puedes seguir viendo el conteo. Pulsa **Detener bucle** antes de capturar o de mover los servos una sola vez.
+Los controles de servos están encima de la imagen de la cámara. Usa **Mover servos en bucle** para repetir la vibración y **Detener bucle** para pararla antes de capturar o mover los servos una sola vez. En modo en vivo puedes seguir viendo el conteo.
 
 Puedes abrir `smartpill/templates/index.html` con Go Live para revisar el diseño, el tema y el campo de objetivo. Abre la aplicación en el puerto 5000 para usar la cámara, los servos y el historial.
 

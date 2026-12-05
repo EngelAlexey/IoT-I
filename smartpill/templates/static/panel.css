@@ -230,8 +230,8 @@ h2 {
   margin-top: .9rem;
 }
 
-.acciones-servos {
-  margin-inline-start: auto;
+.controles-servos {
+  margin-bottom: .75rem;
 }
 
 .boton {
@@ -283,15 +283,11 @@ h2 {
   margin-top: .55rem;
 }
 
-.avisos-camara, .historial-titulo {
+.historial-titulo {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
   column-gap: .75rem;
-}
-
-.aviso-servos {
-  margin-inline-start: auto;
 }
 
 .area-deteccion {
@@ -606,20 +602,16 @@ td {
     padding-block: .35rem;
   }
 
-  .acciones-camara {
+  .acciones-camara, .acciones-servos {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .acciones-conteo, .acciones-servos {
+  .acciones-conteo {
     display: contents;
   }
 
   .boton-servos {
     min-width: 0;
-  }
-
-  .aviso-servos {
-    margin-inline-start: 0;
   }
 }

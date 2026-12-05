@@ -38,6 +38,13 @@
             <button class="boton-texto" id="reconectar" type="button" disabled>Reconectar</button>
           </div>
         </div>
+        <div class="controles-servos">
+          <div class="acciones-servos" role="group" aria-label="Movimiento de servos">
+            <button class="boton boton-servos" id="servos" type="button" aria-describedby="aviso-servos" disabled>Mover servos</button>
+            <button class="boton boton-servos" id="bucle-servos" type="button" aria-describedby="aviso-servos" disabled>Mover servos en bucle</button>
+          </div>
+          <p class="aviso" id="aviso-servos" role="status"></p>
+        </div>
         <div class="visor">
           <img id="stream" alt="Vista de la bandeja de pastillas" hidden>
           <p class="visor-mensaje" id="visor-mensaje" role="status">Conectando con la cámara…</p>
@@ -48,15 +55,8 @@
             <button class="boton" id="vivo" type="button" disabled>Reanudar video</button>
             <button class="boton" id="guardar" type="button" disabled>Guardar registro</button>
           </div>
-          <div class="acciones-servos" role="group" aria-label="Movimiento de servos">
-            <button class="boton boton-servos" id="servos" type="button" aria-describedby="aviso-servos" disabled>Mover servos</button>
-            <button class="boton boton-servos" id="bucle-servos" type="button" aria-describedby="aviso-servos" disabled>Mover servos en bucle</button>
-          </div>
         </div>
-        <div class="avisos-camara">
-          <p class="aviso" id="aviso-camara" role="status"></p>
-          <p class="aviso aviso-servos" id="aviso-servos" role="status"></p>
-        </div>
+        <p class="aviso" id="aviso-camara" role="status"></p>
         <form class="area-deteccion" id="formulario-area">
           <fieldset id="controles-area" aria-describedby="ayuda-area" disabled>
             <legend>Área de detección</legend>
