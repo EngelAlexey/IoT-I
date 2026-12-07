@@ -6,10 +6,17 @@ import numpy as np
 from .configuracion import (
     AREA_MAX_BASE,
     AREA_MIN_BASE,
+    BLANCO_BORDE_MIN,
     BLANCO_BRILLO_MIN,
+    BLANCO_CONTRASTE_LUZ_ALTA,
     BLANCO_CONTRASTE_MIN,
     BLANCO_SATURACION_MAX,
+    HSV_VERDE_MAX,
+    HSV_VERDE_MIN,
+    NEGRO_BRILLO_LUZ_ALTA,
     NEGRO_BRILLO_MAX,
+    NEGRO_MARGEN_LUZ,
+    RADIO_CIERRE_BANDEJA,
     RESOLUCION,
     SEPARACION_WATERSHED,
     roi_predeterminada,
@@ -41,30 +48,57 @@ class Contador:
         hsv = cv2.cvtColor(suavizada, cv2.COLOR_BGR2HSV)
         brillo_suavizado = hsv[:, :, 2]
         negro = cv2.inRange(brillo_suavizado, 0, NEGRO_BRILLO_MAX)
-        contornos_negros, _ = cv2.findContours(negro, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        bandeja = np.zeros_like(negro)
-        if not contornos_negros:
+        verde = cv2.inRange(hsv, HSV_VERDE_MIN, HSV_VERDE_MAX)
+        superficie = cv2.bitwise_or(negro, verde)
+        if cv2.countNonZero(superficie) < area_min:
+            brillo_oscuro = int(np.percentile(brillo_suavizado, 5))
+            umbral_negro = min(NEGRO_BRILLO_LUZ_ALTA, brillo_oscuro + NEGRO_MARGEN_LUZ)
+            negro = cv2.inRange(brillo_suavizado, 0, max(NEGRO_BRILLO_MAX, umbral_negro))
+            superficie = cv2.bitwise_or(negro, verde)
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+        superficie = cv2.morphologyEx(superficie, cv2.MORPH_CLOSE, kernel, iterations=2)
+        contornos_superficie, _ = cv2.findContours(superficie, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        bandeja = np.zeros_like(superficie)
+        if not contornos_superficie:
             return 0, anotada, bandeja
 
         # El contorno exterior incluye los huecos de la bandeja cubiertos por pastillas.
-        contorno_bandeja = max(contornos_negros, key=cv2.contourArea)
+        contorno_bandeja = max(contornos_superficie, key=cv2.contourArea)
         cv2.drawContours(bandeja, [contorno_bandeja], -1, 255, cv2.FILLED)
+        lado_cierre = 2 * ceil(RADIO_CIERRE_BANDEJA * escala_area ** 0.5) + 1
+        kernel_cierre = cv2.getStructuringElement(cv2.MORPH_RECT, (lado_cierre, lado_cierre))
+        bandeja = cv2.morphologyEx(bandeja, cv2.MORPH_CLOSE, kernel_cierre)
         blanco = cv2.inRange(hsv, (0, 0, BLANCO_BRILLO_MIN), (179, BLANCO_SATURACION_MAX, 255))
         candidatas = cv2.bitwise_and(blanco, bandeja)
         if not cv2.countNonZero(candidatas):
             return 0, anotada, candidatas
 
-        # Estimar el brillo local con una ventana mayor que el área de una pastilla.
+        # El canal más débil mide el brillo neutro aunque el verde sea intenso.
+        brillo_neutro = suavizada.min(axis=2)
         lado_fondo = 2 * ceil(area_max ** 0.5 / 2) + 1
         kernel_fondo = cv2.getStructuringElement(cv2.MORPH_RECT, (lado_fondo, lado_fondo))
-        brillo_fondo = cv2.morphologyEx(brillo_suavizado, cv2.MORPH_OPEN, kernel_fondo)
+        brillo_fondo = cv2.morphologyEx(brillo_neutro, cv2.MORPH_OPEN, kernel_fondo)
         # Usar el brillo original para conservar el borde entre pastillas juntas.
-        contraste = cv2.subtract(zona.max(axis=2), brillo_fondo)
-        umbral = max(1, BLANCO_CONTRASTE_MIN + self.ajuste_brillo)
+        contraste = cv2.subtract(zona.min(axis=2), brillo_fondo)
+        contraste_min = BLANCO_CONTRASTE_MIN * (1 - brillo_fondo / 255)
+        umbral = np.maximum(BLANCO_CONTRASTE_LUZ_ALTA, contraste_min) + self.ajuste_brillo
+        umbral = np.maximum(1, umbral)
         candidatas[contraste < umbral] = 0
 
+        # Rellenar los bordes locales de las pastillas para descartar reflejos difusos.
+        brillo_difuso = cv2.GaussianBlur(brillo_neutro, (9, 9), 0)
+        detalle = cv2.subtract(brillo_difuso, brillo_neutro)
+        bordes = cv2.inRange(detalle, BLANCO_BORDE_MIN, 255)
+        borde_bandeja = cv2.morphologyEx(bandeja, cv2.MORPH_GRADIENT, kernel)
+        bordes = cv2.bitwise_or(bordes, borde_bandeja)
+        bordes = cv2.bitwise_and(bordes, cv2.dilate(candidatas, kernel, iterations=3))
+        bordes = cv2.morphologyEx(bordes, cv2.MORPH_CLOSE, kernel, iterations=2)
+        contornos_bordes, _ = cv2.findContours(bordes, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        con_borde = np.zeros_like(candidatas)
+        cv2.drawContours(con_borde, contornos_bordes, -1, 255, cv2.FILLED)
+        candidatas = cv2.bitwise_and(candidatas, con_borde)
+
         # Limpiar ruido antes de separar las pastillas pegadas.
-        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
         mascara = cv2.morphologyEx(candidatas, cv2.MORPH_OPEN, kernel, iterations=2)
         mascara = cv2.morphologyEx(mascara, cv2.MORPH_CLOSE, kernel, iterations=2)
         mascara = cv2.bitwise_and(mascara, candidatas)

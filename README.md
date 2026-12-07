@@ -45,7 +45,7 @@ En el panel web, abre **Área de detección** debajo de la cámara. Edita **X**,
 
 **Restablecer** recupera el área predeterminada. Los cambios del panel duran hasta reiniciar SmartPill. Para fijar un área de inicio, edita `ROI` como `(x, y, ancho, alto)` en `smartpill/configuracion.py`.
 
-El contador identifica la base negra por su bajo brillo y busca píldoras blancas dentro de su contorno. Compara su brillo con el fondo cercano para compensar diferencias de iluminación. Si alrededor de la base también hay superficies oscuras, delimita la base con **Área de detección**. Los umbrales `NEGRO_BRILLO_MAX` y `BLANCO_CONTRASTE_MIN` se pueden ajustar en `smartpill/configuracion.py`.
+El contador reconoce la base negra y sus bordes verdes como superficie de conteo. Busca píldoras blancas comparando su brillo con el fondo cercano y usando sus bordes para distinguirlas de reflejos difusos. Si la luz directa deja una zona completamente blanca, usa luz difusa para recuperar el contorno de las píldoras. Delimita la bandeja con **Área de detección** si a su alrededor también hay superficies oscuras o verdes. El área mínima y los umbrales de color y brillo se pueden ajustar en `smartpill/configuracion.py`.
 
 ## Configuración local y AWS
 
