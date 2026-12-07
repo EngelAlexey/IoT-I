@@ -36,7 +36,7 @@ Puedes abrir `smartpill/templates/index.html` con Go Live para revisar el diseñ
 | --- | --- |
 | `0` a `9` y `Enter` | Escribir y confirmar el conteo objetivo. |
 | `c` y `r` | Capturar con vibración y volver al modo en vivo, respectivamente. |
-| `+`, `-` y `a` | Subir o bajar el brillo mínimo de las píldoras o restablecer el ajuste automático. |
+| `+`, `-` y `a` | Subir o bajar el contraste mínimo de las píldoras con el fondo o restablecer el ajuste. |
 | `s` y `q` | Guardar el registro y salir, respectivamente. |
 
 ## Área y colores de detección
@@ -45,7 +45,7 @@ En el panel web, abre **Área de detección** debajo de la cámara. Edita **X**,
 
 **Restablecer** recupera el área predeterminada. Los cambios del panel duran hasta reiniciar SmartPill. Para fijar un área de inicio, edita `ROI` como `(x, y, ancho, alto)` en `smartpill/configuracion.py`.
 
-El contador busca píldoras blancas dentro del contorno de la bandeja verde fosforescente y del área seleccionada. Compara el brillo de cada zona blanca con el verde cercano para compensar diferencias de iluminación. Los rangos HSV y el brillo relativo se pueden ajustar en `smartpill/configuracion.py`.
+El contador identifica la base negra por su bajo brillo y busca píldoras blancas dentro de su contorno. Compara su brillo con el fondo cercano para compensar diferencias de iluminación. Si alrededor de la base también hay superficies oscuras, delimita la base con **Área de detección**. Los umbrales `NEGRO_BRILLO_MAX` y `BLANCO_CONTRASTE_MIN` se pueden ajustar en `smartpill/configuracion.py`.
 
 ## Configuración local y AWS
 

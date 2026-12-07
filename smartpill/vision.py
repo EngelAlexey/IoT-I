@@ -6,13 +6,10 @@ import numpy as np
 from .configuracion import (
     AREA_MAX_BASE,
     AREA_MIN_BASE,
-    BLANCO_BRILLO_LUZ_ALTA,
     BLANCO_BRILLO_MIN,
-    BLANCO_BRILLO_RELATIVO,
-    BLANCO_MARGEN_BRILLO,
+    BLANCO_CONTRASTE_MIN,
     BLANCO_SATURACION_MAX,
-    HSV_VERDE_MAX,
-    HSV_VERDE_MIN,
+    NEGRO_BRILLO_MAX,
     RESOLUCION,
     SEPARACION_WATERSHED,
     roi_predeterminada,
@@ -42,41 +39,32 @@ class Contador:
 
         suavizada = cv2.GaussianBlur(zona, (3, 3), 0)
         hsv = cv2.cvtColor(suavizada, cv2.COLOR_BGR2HSV)
-        verde = cv2.inRange(hsv, HSV_VERDE_MIN, HSV_VERDE_MAX)
-        contornos_verdes, _ = cv2.findContours(verde, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        bandeja = np.zeros_like(verde)
-        if not contornos_verdes:
+        brillo_suavizado = hsv[:, :, 2]
+        negro = cv2.inRange(brillo_suavizado, 0, NEGRO_BRILLO_MAX)
+        contornos_negros, _ = cv2.findContours(negro, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        bandeja = np.zeros_like(negro)
+        if not contornos_negros:
             return 0, anotada, bandeja
 
         # El contorno exterior incluye los huecos de la bandeja cubiertos por pastillas.
-        contorno_bandeja = max(contornos_verdes, key=cv2.contourArea)
+        contorno_bandeja = max(contornos_negros, key=cv2.contourArea)
         cv2.drawContours(bandeja, [contorno_bandeja], -1, 255, cv2.FILLED)
         blanco = cv2.inRange(hsv, (0, 0, BLANCO_BRILLO_MIN), (179, BLANCO_SATURACION_MAX, 255))
         candidatas = cv2.bitwise_and(blanco, bandeja)
         if not cv2.countNonZero(candidatas):
             return 0, anotada, candidatas
 
-        # Tomar el verde más próximo para conservar los cambios bruscos de luz.
-        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
-        verde_bandeja = cv2.bitwise_and(verde, bandeja)
-        # Descartar muestras del borde mezcladas con el color de las píldoras.
-        referencias = cv2.erode(verde_bandeja, kernel, iterations=2)
-        if not cv2.countNonZero(referencias):
-            referencias = verde_bandeja
-        _, etiquetas = cv2.distanceTransformWithLabels(
-            cv2.bitwise_not(referencias), cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL,
-        )
-        brillo = hsv[:, :, 2]
-        muestras = referencias != 0
-        brillo_por_etiqueta = np.zeros(etiquetas.max() + 1, dtype=np.uint8)
-        brillo_por_etiqueta[etiquetas[muestras]] = brillo[muestras]
-        brillo_local = brillo_por_etiqueta[etiquetas].astype(np.float32)
-        umbral_relativo = brillo_local * (BLANCO_BRILLO_RELATIVO / 100)
-        umbral_zonas_claras = np.minimum(brillo_local - BLANCO_MARGEN_BRILLO, BLANCO_BRILLO_LUZ_ALTA)
-        umbral = np.maximum(umbral_relativo, umbral_zonas_claras) + self.ajuste_brillo
-        candidatas[brillo < umbral] = 0
+        # Estimar el brillo local con una ventana mayor que el área de una pastilla.
+        lado_fondo = 2 * ceil(area_max ** 0.5 / 2) + 1
+        kernel_fondo = cv2.getStructuringElement(cv2.MORPH_RECT, (lado_fondo, lado_fondo))
+        brillo_fondo = cv2.morphologyEx(brillo_suavizado, cv2.MORPH_OPEN, kernel_fondo)
+        # Usar el brillo original para conservar el borde entre pastillas juntas.
+        contraste = cv2.subtract(zona.max(axis=2), brillo_fondo)
+        umbral = max(1, BLANCO_CONTRASTE_MIN + self.ajuste_brillo)
+        candidatas[contraste < umbral] = 0
 
         # Limpiar ruido antes de separar las pastillas pegadas.
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
         mascara = cv2.morphologyEx(candidatas, cv2.MORPH_OPEN, kernel, iterations=2)
         mascara = cv2.morphologyEx(mascara, cv2.MORPH_CLOSE, kernel, iterations=2)
         mascara = cv2.bitwise_and(mascara, candidatas)
