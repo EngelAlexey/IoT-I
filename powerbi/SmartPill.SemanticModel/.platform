@@ -1,0 +1,12 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "SemanticModel",
+    "displayName": "SmartPill",
+    "description": "Conteos importados del Data Warehouse"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "22c4be9b-177b-4d37-b7ba-42678969b7dd"
+  }
+}

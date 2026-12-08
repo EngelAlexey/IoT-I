@@ -2,7 +2,8 @@ import json
 import sqlite3
 from contextlib import closing
 from datetime import timezone
-from uuid import uuid4
+
+from .eventos import crear_evento_conteo
 
 
 def inicializar_envios(con):
@@ -12,19 +13,13 @@ def inicializar_envios(con):
 
 def encolar_envio(con, bucket, fecha, objetivo, detectadas, estado, jpeg):
     fecha_utc = fecha.astimezone(timezone.utc)
-    id_evento = uuid4().hex
-    clave = f"smartpill/conteos/{fecha_utc:%Y/%m/%d}/{id_evento}"
-    datos = {
-        "id": id_evento,
-        "fecha": fecha_utc.isoformat(timespec="seconds"),
-        "objetivo": objetivo,
-        "detectadas": detectadas,
-        "diferencia": detectadas - objetivo,
-        "estado": estado,
-        "imagen_s3": f"{clave}.jpg" if jpeg is not None else None,
-    }
+    datos = crear_evento_conteo(fecha_utc, objetivo, detectadas, estado)
+    clave = f"smartpill/conteos/{fecha_utc:%Y/%m/%d}/{datos['id']}"
+    if jpeg is not None:
+        datos["imagen_s3"] = f"{clave}.jpg"
     con.execute("INSERT INTO envios_s3(clave, bucket, datos, jpeg) VALUES (?,?,?,?)",
                 (clave, bucket, json.dumps(datos), jpeg))
+    return datos
 
 
 def subir_objeto(cliente, bucket, clave, datos, tipo):

@@ -6,6 +6,7 @@ import numpy as np
 from flask import Flask, Response, jsonify, render_template, request
 
 from . import configuracion as config
+from .almacenamiento_mqtt import sincronizar_mqtt
 from .almacenamiento_s3 import sincronizar_s3
 from .configuracion import (
     ALTO_VENTANA,
@@ -449,16 +450,20 @@ def api_registros():
 
 def main():
     init_db()
-    detener_s3 = threading.Event()
+    detener_envios = threading.Event()
     if config.BUCKET_S3:
-        threading.Thread(target=sincronizar_s3, args=(config.DB, config.BUCKET_S3, detener_s3),
+        threading.Thread(target=sincronizar_s3, args=(config.DB, config.BUCKET_S3, detener_envios),
+                         daemon=True).start()
+    if config.PUBLICAR_MQTT:
+        threading.Thread(target=sincronizar_mqtt,
+                         args=(config.DB, config.MQTT_HOST, config.MQTT_PUERTO, detener_envios),
                          daemon=True).start()
     threading.Thread(target=lambda: app.run(host="0.0.0.0", port=5000, debug=False,
                                             use_reloader=False), daemon=True).start()
     try:
         bucle_camara()
     finally:
-        detener_s3.set()
+        detener_envios.set()
         with estado.lock:
             estado.cerrando = True
         detener_bucle_servos()

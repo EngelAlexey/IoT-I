@@ -1,0 +1,7 @@
+relationship a18771e5-579a-4d6b-afd6-eeed580c5b2e
+	fromColumn: Conteos.dia
+	toColumn: Calendario.Fecha
+
+relationship 84d773d2-ee97-481a-a0dc-aaf588f2b584
+	fromColumn: Conteos.origen
+	toColumn: Origen.Tipo

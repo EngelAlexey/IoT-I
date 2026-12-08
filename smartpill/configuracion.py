@@ -25,6 +25,21 @@ def _ruta_db():
 DB = _ruta_db()
 BUCKET_S3 = os.getenv("SMARTPILL_S3_BUCKET", "").strip()
 
+# Servicios del flujo de datos para la demostración local.
+TOPICO_MQTT = "smartpill/conteos"
+PUBLICAR_MQTT = os.getenv("SMARTPILL_MQTT_PUBLICAR", "").strip().lower() in {
+    "1", "true", "yes", "si", "sí",
+}
+DISPOSITIVO_ID = os.getenv("SMARTPILL_DISPOSITIVO_ID", "").strip() or "smartpill-raspberry"
+MQTT_HOST = os.getenv("SMARTPILL_MQTT_HOST", "127.0.0.1")
+MQTT_PUERTO = os.getenv("SMARTPILL_MQTT_PORT", "1883")
+KAFKA_SERVIDORES = os.getenv("SMARTPILL_KAFKA_SERVERS", "127.0.0.1:9092")
+MONGO_URI = os.getenv("SMARTPILL_MONGO_URI", "mongodb://127.0.0.1:27018")
+POSTGRES_DSN = os.getenv(
+    "SMARTPILL_POSTGRES_DSN", "host=127.0.0.1 port=5432 dbname=smartpill user=smartpill",
+)
+POSTGRES_PASSWORD = os.getenv("SMARTPILL_POSTGRES_PASSWORD", "smartpill_dev")
+
 # Calibración de la cámara y del conteo.
 RESOLUCION = (640, 480)
 ROI = None                  # (x, y, ancho, alto) en píxeles de RESOLUCION.

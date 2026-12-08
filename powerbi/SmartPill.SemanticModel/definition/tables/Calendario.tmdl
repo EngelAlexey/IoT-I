@@ -1,0 +1,19 @@
+/// Fechas locales hasta el séptimo día posterior al último conteo registrado.
+table Calendario
+	dataCategory: Time
+
+	column Fecha
+		dataType: dateTime
+		isKey
+		formatString: dd MMM yyyy
+		summarizeBy: none
+		sourceColumn: [Date]
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	partition Calendario = calculated
+		mode: import
+		source =
+				VAR PrimeraFecha = COALESCE(MIN(Conteos[dia]), TODAY())
+				VAR UltimaFecha = COALESCE(MAX(Conteos[dia]), PrimeraFecha)
+				RETURN CALENDAR(PrimeraFecha, UltimaFecha + 7)

@@ -1,0 +1,30 @@
+{
+  "name": "SmartPill",
+  "dataColors": [
+    "#008176",
+    "#52688B",
+    "#D08235",
+    "#5E8796",
+    "#8F5D82"
+  ],
+  "background": "#FFFFFF",
+  "foreground": "#15263A",
+  "tableAccent": "#008176",
+  "textClasses": {
+    "title": {
+      "fontFace": "Segoe UI Semibold",
+      "fontSize": 13,
+      "color": "#15263A"
+    },
+    "label": {
+      "fontFace": "Segoe UI",
+      "fontSize": 10,
+      "color": "#52657B"
+    },
+    "callout": {
+      "fontFace": "Segoe UI Semibold",
+      "fontSize": 30,
+      "color": "#15263A"
+    }
+  }
+}

@@ -1,0 +1,8 @@
+model Model
+	culture: es-CR
+	defaultPowerBIDataSourceVersion: powerBI_V3
+	sourceQueryCulture: es-CR
+
+ref table Conteos
+ref table Calendario
+ref table Origen

@@ -1,0 +1,118 @@
+/// Un registro válido por identificador de conteo en PostgreSQL.
+table Conteos
+
+	measure 'Conteos registrados' = COUNTROWS(Conteos)
+		formatString: #,0
+
+	measure Coincidencia =
+			DIVIDE(
+				CALCULATE([Conteos registrados], KEEPFILTERS(Conteos[estado] = "COINCIDENTE")),
+				[Conteos registrados]
+			)
+		formatString: 0.0%
+
+	measure 'Pastillas objetivo' = SUM(Conteos[objetivo])
+		formatString: #,0
+
+	measure 'Pastillas detectadas' = SUM(Conteos[detectadas])
+		formatString: #,0
+
+	measure 'Primer día observado' = CALCULATE(MIN(Conteos[dia]), REMOVEFILTERS(Calendario))
+		isHidden
+
+	measure 'Último día observado' = CALCULATE(MAX(Conteos[dia]), REMOVEFILTERS(Calendario))
+		isHidden
+
+	/// Conteos válidos por día en el período observado.
+	measure 'Histórico diario' =
+			VAR Dia = SELECTEDVALUE(Calendario[Fecha])
+			VAR Primero = [Primer día observado]
+			VAR Ultimo = [Último día observado]
+			RETURN IF(NOT ISBLANK(Ultimo) && Dia >= Primero && Dia <= Ultimo, COALESCE([Conteos registrados], 0))
+		formatString: #,0
+
+	/// Extiende el promedio diario de hasta 14 días de historial por siete días.
+	measure 'Proyección diaria' =
+			VAR Dia = SELECTEDVALUE(Calendario[Fecha])
+			VAR Ultimo = [Último día observado]
+			VAR Inicio = MAX([Primer día observado], Ultimo - 13)
+			VAR Volumen =
+				CALCULATE(
+					[Conteos registrados],
+					FILTER(ALL(Calendario), Calendario[Fecha] >= Inicio && Calendario[Fecha] <= Ultimo)
+				)
+			RETURN
+				IF(
+					NOT ISBLANK(Ultimo),
+					SWITCH(
+						TRUE(),
+						Dia = Ultimo, [Histórico diario],
+						Dia > Ultimo && Dia <= Ultimo + 7, DIVIDE(Volumen, INT(Ultimo - Inicio) + 1)
+					)
+				)
+		formatString: #,0.0
+
+	column id
+		dataType: string
+		summarizeBy: none
+		sourceColumn: id
+
+	column fecha
+		dataType: dateTime
+		formatString: dd/MM/yyyy HH:mm
+		summarizeBy: none
+		sourceColumn: fecha
+
+	column dia
+		dataType: dateTime
+		isHidden
+		summarizeBy: none
+		sourceColumn: dia
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column objetivo
+		dataType: int64
+		formatString: #,0
+		summarizeBy: sum
+		sourceColumn: objetivo
+
+	column detectadas
+		dataType: int64
+		formatString: #,0
+		summarizeBy: sum
+		sourceColumn: detectadas
+
+	column diferencia
+		dataType: int64
+		formatString: #,0
+		summarizeBy: none
+		sourceColumn: diferencia
+
+	column estado
+		dataType: string
+		summarizeBy: none
+		sourceColumn: estado
+
+	column origen
+		dataType: string
+		summarizeBy: none
+		sourceColumn: origen
+
+	partition Conteos = m
+		mode: import
+		source =
+				let
+				    Servidor = PostgreSQL.Database("127.0.0.1:5432", "smartpill", [CreateNavigationProperties = false]),
+				    Conteos = Servidor{[Schema = "public", Item = "conteos"]}[Data],
+				    Campos = Table.SelectColumns(Conteos, {"id", "fecha", "dia", "objetivo", "detectadas", "diferencia", "estado", "origen"}),
+				    FechaUTC = Table.TransformColumns(Campos, {
+				        {"fecha", each if Value.Is(_, type datetimezone) then DateTimeZone.RemoveZone(DateTimeZone.ToUtc(_)) else DateTime.From(_), type datetime}
+				    }),
+				    Tipos = Table.TransformColumnTypes(FechaUTC, {
+				        {"id", type text}, {"dia", type date}, {"objetivo", Int64.Type},
+				        {"detectadas", Int64.Type}, {"diferencia", Int64.Type},
+				        {"estado", type text}, {"origen", type text}
+				    })
+				in
+				    Tipos

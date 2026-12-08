@@ -11,6 +11,8 @@ smartpill/       Aplicación, cámara, visión, registros y sincronización con 
 docs/            Guía de AWS y propuesta del proyecto.
 hardware/        Diseño del circuito.
 data/            Base SQLite e historial local, generados al ejecutar.
+infra/           Configuración del bróker MQTT de la demostración.
+powerbi/         Proyecto de Power BI Desktop del Data Warehouse.
 ```
 
 ## Ejecutar en la Raspberry Pi
@@ -56,6 +58,95 @@ El modo local funciona con los valores predeterminados. Para crear el archivo de
 - `SMARTPILL_DB_PATH` permite elegir una base de datos con una ruta absoluta o relativa a la raíz del proyecto. La ruta predeterminada es `data/smartpill.db`. Si todavía está presente la base de la raíz y falta la de `data/`, la aplicación usa la base existente.
 
 Consulta la configuración y verificación del primer envío en la [guía de AWS](docs/AWS.md). También puedes abrir la [propuesta del proyecto](docs/propuesta.md) y el [archivo del circuito](hardware/SmartPill.ckt).
+
+## Demostración de streaming y Power BI
+
+El simulador publica los mismos campos de conteo que SmartPill guarda en S3. Genera un historial de días completos en hora de Costa Rica con variación de volumen, conteos correctos, faltantes y sobrantes, además de mensajes incompletos, inválidos y duplicados.
+
+```text
+Simulador Python → MQTT → Kafka → MongoDB (staging)
+MongoDB → carga por lotes en Python → PostgreSQL → Power BI
+```
+
+Con Docker Desktop abierto, ejecuta desde la raíz en PowerShell. El primer arranque descarga las imágenes. Los puertos y credenciales de `compose.yaml` son para esta demostración en la misma laptop.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-flujo.txt
+docker compose up -d --wait
+.\.venv\Scripts\python.exe -u -m smartpill.flujo stream
+```
+
+Cuando el comando indique **Streaming listo**, déjalo abierto. En otra terminal, publica 35 días de conteos sintéticos. La semilla permite repetir los mismos eventos para la misma ventana de fechas.
+
+```powershell
+.\.venv\Scripts\python.exe -m smartpill.flujo simular --dias 35 --conteos-por-dia 10
+```
+
+El comando muestra el total publicado. Comprueba que los mensajes llegaron a MongoDB y lanza la carga manual.
+
+```powershell
+docker compose exec mongo mongosh smartpill --quiet --eval "db.staging.countDocuments({estado_lote:'pendiente'})"
+.\.venv\Scripts\python.exe -m smartpill.flujo cargar
+```
+
+Cada ejecución procesa los pendientes al inicio del lote. Normaliza fechas y números, recalcula la diferencia y el estado, deduplica por UUID y carga `public.conteos`. Los mensajes originales quedan en MongoDB con su `estado_lote` y, si se rechazaron, con el motivo. Puedes repetir **cargar** después de publicar más conteos.
+
+Para verificar las etapas durante la presentación, consulta el tópico, los rechazos y los conteos cargados.
+
+```powershell
+docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --describe --topic smartpill.conteos
+docker compose exec mongo mongosh smartpill --quiet --eval "db.staging.find({estado_lote:'rechazado'},{motivo_rechazo:1}).limit(3).toArray()"
+docker compose exec postgres psql -U smartpill -d smartpill -c "SELECT estado, count(*) FROM public.conteos GROUP BY estado ORDER BY estado"
+```
+
+Después del primer lote, abre [SmartPill.pbip](powerbi/SmartPill.pbip) con Power BI Desktop y selecciona **Actualizar**. Usa autenticación **Base de datos** con usuario `smartpill` y contraseña `smartpill_dev` para el servidor local `127.0.0.1:5432` y la base `smartpill`. En **Origen de los conteos**, selecciona **simulado** para revisar el historial generado. El informe incluye volumen, coincidencia, objetivos frente a detecciones y una proyección a siete días con el promedio diario de los últimos 14 días. Actualiza el informe después de cada carga. [Conector de PostgreSQL](https://learn.microsoft.com/es-es/power-query/connectors/postgresql)
+
+Para parar la demostración, pulsa **Ctrl+C** en la terminal de streaming y ejecuta `docker compose stop`. Los volúmenes guardan los datos entre sesiones.
+
+Documentación de los servicios utilizados. [Mosquitto](https://mosquitto.org/documentation/) · [Apache Kafka](https://kafka.apache.org/documentation/) · [MongoDB](https://www.mongodb.com/docs/manual/) · [PostgreSQL](https://www.postgresql.org/docs/)
+
+### Demostración con la Raspberry Pi 4
+
+Docker y Power BI se ejecutan en la laptop. La Raspberry lee su SQLite y envía los conteos reales por MQTT. Al activar el envío, SmartPill pone en cola el historial que ya tenía guardado y también los nuevos registros que se guarden en su panel. Cada conteo conserva el mismo identificador para que un reintento se deduplique en PostgreSQL.
+
+En la laptop, actualiza el repositorio y abre el streaming antes de arrancar el envío de la Raspberry.
+
+```powershell
+git pull --ff-only origin main
+docker compose up -d --wait
+.\.venv\Scripts\python.exe -u -m smartpill.flujo stream --ver-mensajes
+```
+
+Deja esa terminal abierta. En otra, abre un túnel SSH desde la laptop hacia la Raspberry con su IP y usuario reales. Con SSH habilitado en la Raspberry, el puerto `1884` de su loopback se comunica con el bróker local de la laptop. Mantén esta sesión abierta durante la demostración. [SSH en Raspberry Pi](https://www.raspberrypi.com/documentation/computers/remote-access.html#enable-the-ssh-server) · [Reenvío remoto de OpenSSH](https://man.openbsd.org/ssh#R)
+
+```powershell
+ssh -N -T -o ExitOnForwardFailure=yes -R 127.0.0.1:1884:127.0.0.1:1883 USUARIO@IP_RASPBERRY
+```
+
+En la Raspberry, actualiza el repositorio e instala la dependencia de MQTT desde el entorno virtual que ya usa SmartPill.
+
+```bash
+git pull --ff-only origin main
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
+
+Agrega o actualiza estas variables en el archivo `.env` de la Raspberry.
+
+```dotenv
+SMARTPILL_MQTT_PUBLICAR=1
+SMARTPILL_MQTT_HOST=127.0.0.1
+SMARTPILL_MQTT_PORT=1884
+SMARTPILL_DISPOSITIVO_ID=smartpill-raspberry
+```
+
+Reinicia SmartPill desde la terminal del monitor de la Raspberry con `python -u -m smartpill`. Espera a que llegue el historial, ejecuta la carga y actualiza Power BI para establecer el total de partida. Luego muestra la actualización con un conteo nuevo.
+
+1. En el panel de SmartPill, pulsa **Capturar** y después **Guardar registro**.
+2. En el streaming de la laptop, aparecerá **Recibido en MongoDB** con el identificador de Kafka.
+3. En otra terminal de la laptop, ejecuta `.\.venv\Scripts\python.exe -m smartpill.flujo cargar`.
+4. En Power BI, pulsa **Inicio → Actualizar** y revisa la vista real. La tarjeta **Conteos registrados** debe subir en uno. El objetivo y las detectadas aumentan según los valores de ese registro. [Actualización en modo Importación](https://learn.microsoft.com/es-es/power-bi/connect-data/refresh-data#semantic-models-in-import-mode)
 
 ## Conservar el historial al actualizar una instalación anterior
 

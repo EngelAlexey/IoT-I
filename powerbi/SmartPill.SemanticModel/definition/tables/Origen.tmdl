@@ -1,0 +1,12 @@
+/// Orígenes disponibles para el filtro incluso antes de recibir sus registros.
+table Origen
+
+	column Tipo
+		dataType: string
+		isKey
+		summarizeBy: none
+		sourceColumn: [Tipo]
+
+	partition Origen = calculated
+		mode: import
+		source = DATATABLE("Tipo", STRING, {{"real"}, {"simulado"}})

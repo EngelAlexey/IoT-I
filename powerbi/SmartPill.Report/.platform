@@ -1,0 +1,12 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Report",
+    "displayName": "SmartPill",
+    "description": "Conteos registrados y proyección diaria"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "a5d4e1be-5f94-4c8d-86d4-8a62b0ecefc1"
+  }
+}
